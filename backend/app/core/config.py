@@ -45,6 +45,8 @@ class Settings(BaseSettings):
     rate_limit_enabled: bool = Field(default=True, alias="RATE_LIMIT_ENABLED")
     redis_url: str = Field(default="", alias="REDIS_URL")
     worker_poll_interval_seconds: float = Field(default=2.0, alias="WORKER_POLL_INTERVAL_SECONDS")
+    otel_exporter_otlp_endpoint: str = Field(default="", alias="OTEL_EXPORTER_OTLP_ENDPOINT")
+    otel_service_name: str = Field(default="nexanegotiation-api", alias="OTEL_SERVICE_NAME")
 
     @property
     def cors_origin_list(self) -> list[str]:

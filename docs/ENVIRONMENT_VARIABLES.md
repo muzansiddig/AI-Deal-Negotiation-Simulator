@@ -21,6 +21,8 @@
 | `LOCAL_LLM_API_KEY` | Optional | `local` | Optional bearer token for local OpenAI-compatible servers. |
 | `REDIS_URL` | Optional | empty (`redis://redis:6379/0` in Compose) | Redis connection URL for distributed sliding-window rate limiting. Automatically falls back to in-memory rate limiting when unset or unreachable. |
 | `WORKER_POLL_INTERVAL_SECONDS` | Optional | `2.0` | Poll interval in seconds for the standalone `nexa-worker` outbox processor (`python -m app.worker_main`). |
+| `OTEL_SERVICE_NAME` | Optional | `nexanegotiation-api` | Service name attached to OpenTelemetry spans. |
+| `OTEL_EXPORTER_OTLP_ENDPOINT` | Optional | empty | Optional OTLP/HTTP trace collector endpoint (e.g., `http://otel-collector:4318/v1/traces`); when unset, OTel API operates cleanly in no-op mode while `/metrics` stays active. |
 | `TELEGRAM_LIVE_DELIVERY` | Optional | `false` | Set `true` to dispatch outbound Telegram/WhatsApp/Email messages live. When `false`, outbound messages are persisted with mode `OFFLINE_RECORDED`. |
 | `PUBLIC_WEBHOOK_BASE_URL` | Optional | empty | Public HTTPS origin used to auto-populate `connected_accounts.webhook_url`. |
 | `VITE_API_BASE_URL` | Frontend | `http://localhost:8001` | Backend API base URL consumed by the React SPA. |

@@ -4,13 +4,18 @@ import uuid
 
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, PlainTextResponse
 from sqlalchemy import text
 
 from app.api.v1.router import api_router
 from app.core.config import get_settings
 from app.core.errors import AppError
 from app.core.logging import configure_logging, organization_id_ctx, request_id_ctx
+from app.core.observability import (
+    configure_opentelemetry,
+    metrics_registry,
+    start_http_span,
+)
 from app.core.security_middleware import SlidingWindowRateLimiter, check_content_length
 from app.infrastructure.db.session import SessionLocal
 
@@ -18,6 +23,10 @@ configure_logging()
 logger = logging.getLogger("nexanegotiation.http")
 settings = get_settings()
 settings.validate_production_security()
+otel_mode = configure_opentelemetry(
+    service_name=settings.otel_service_name,
+    otlp_endpoint=settings.otel_exporter_otlp_endpoint,
+)
 rate_limiter = SlidingWindowRateLimiter(redis_url=settings.redis_url or None)
 
 app = FastAPI(
@@ -43,35 +52,62 @@ async def request_context_middleware(request: Request, call_next):
     org_token = organization_id_ctx.set(None)
     start = time.perf_counter()
     try:
-        size_error = check_content_length(request, max_bytes=settings.max_request_body_bytes)
-        if size_error is not None:
-            size_error.headers["X-Request-ID"] = req_id
-            return size_error
-
-        if settings.rate_limit_enabled:
-            client_ip = request.client.host if request.client else "unknown"
-            allowed, retry_after = rate_limiter.check(client_key=client_ip, path=request.url.path)
-            if not allowed:
-                return JSONResponse(
-                    status_code=429,
-                    headers={"Retry-After": str(retry_after), "X-Request-ID": req_id},
-                    content={
-                        "error": {
-                            "code": "RATE_LIMIT_EXCEEDED",
-                            "message": "Too many requests. Please retry after the cooldown window.",
-                            "request_id": req_id,
-                        }
-                    },
+        with start_http_span(method=request.method, path=request.url.path, request_id=req_id) as span:
+            size_error = check_content_length(request, max_bytes=settings.max_request_body_bytes)
+            if size_error is not None:
+                size_error.headers["X-Request-ID"] = req_id
+                span.set_attribute("http.status_code", size_error.status_code)
+                metrics_registry.observe_http_request(
+                    method=request.method,
+                    path=request.url.path,
+                    status_code=size_error.status_code,
+                    duration_seconds=time.perf_counter() - start,
                 )
+                return size_error
 
-        response = await call_next(request)
-        duration_ms = round((time.perf_counter() - start) * 1000, 2)
-        response.headers["X-Request-ID"] = req_id
-        response.headers["X-Content-Type-Options"] = "nosniff"
-        response.headers["X-Frame-Options"] = "DENY"
-        response.headers["Referrer-Policy"] = "no-referrer"
-        logger.info("%s %s -> %s (%.2fms)", request.method, request.url.path, response.status_code, duration_ms)
-        return response
+            if settings.rate_limit_enabled and request.url.path != "/metrics":
+                client_ip = request.client.host if request.client else "unknown"
+                allowed, retry_after = rate_limiter.check(client_key=client_ip, path=request.url.path)
+                if not allowed:
+                    metrics_registry.record_rate_limit_rejection(path=request.url.path)
+                    metrics_registry.observe_http_request(
+                        method=request.method,
+                        path=request.url.path,
+                        status_code=429,
+                        duration_seconds=time.perf_counter() - start,
+                    )
+                    span.set_attribute("http.status_code", 429)
+                    return JSONResponse(
+                        status_code=429,
+                        headers={"Retry-After": str(retry_after), "X-Request-ID": req_id},
+                        content={
+                            "error": {
+                                "code": "RATE_LIMIT_EXCEEDED",
+                                "message": "Too many requests. Please retry after the cooldown window.",
+                                "request_id": req_id,
+                            }
+                        },
+                    )
+
+            response = await call_next(request)
+            elapsed = time.perf_counter() - start
+            duration_ms = round(elapsed * 1000, 2)
+            span.set_attribute("http.status_code", response.status_code)
+            org_id = organization_id_ctx.get()
+            if org_id:
+                span.set_attribute("nexa.organization_id", org_id)
+            metrics_registry.observe_http_request(
+                method=request.method,
+                path=request.url.path,
+                status_code=response.status_code,
+                duration_seconds=elapsed,
+            )
+            response.headers["X-Request-ID"] = req_id
+            response.headers["X-Content-Type-Options"] = "nosniff"
+            response.headers["X-Frame-Options"] = "DENY"
+            response.headers["Referrer-Policy"] = "no-referrer"
+            logger.info("%s %s -> %s (%.2fms)", request.method, request.url.path, response.status_code, duration_ms)
+            return response
     finally:
         request_id_ctx.reset(req_token)
         organization_id_ctx.reset(org_token)
@@ -104,9 +140,18 @@ def health_check() -> dict:
         "status": "ok" if db_ok else "degraded",
         "database": "connected" if db_ok else "unreachable",
         "rate_limiter": rate_limiter.backend_mode,
+        "telemetry": otel_mode,
         "environment": settings.app_env,
         "request_id": request_id_ctx.get(),
     }
+
+
+@app.get("/metrics", tags=["observability"], include_in_schema=False)
+def prometheus_metrics() -> PlainTextResponse:
+    return PlainTextResponse(
+        content=metrics_registry.render_prometheus_text(),
+        media_type="text/plain; version=0.0.4; charset=utf-8",
+    )
 
 
 app.include_router(api_router, prefix=settings.api_v1_prefix)
