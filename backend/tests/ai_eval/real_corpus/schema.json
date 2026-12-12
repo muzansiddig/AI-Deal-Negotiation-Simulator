@@ -1,0 +1,108 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://nexanegotiation.local/schemas/real-corpus-sample-v1.json",
+  "title": "NexaNegotiation Real Procurement Offer Evaluation Sample",
+  "description": "JSONL record schema for real or realistic human-labeled B2B procurement offers (Arabic and English) across email, PDF, and WhatsApp.",
+  "type": "object",
+  "required": [
+    "sample_id",
+    "language",
+    "source_type",
+    "expected_currency",
+    "buyer_hard_max",
+    "text",
+    "expected"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "sample_id": {
+      "type": "string",
+      "pattern": "^REAL-[A-Z]{2}-[0-9]{3}$"
+    },
+    "language": {
+      "type": "string",
+      "enum": ["en", "ar"]
+    },
+    "source_type": {
+      "type": "string",
+      "enum": ["email", "pdf", "whatsapp"]
+    },
+    "expected_currency": {
+      "type": "string",
+      "enum": ["USD", "EUR", "GBP", "SAR", "AED", "CAD", "CHF"]
+    },
+    "buyer_hard_max": {
+      "type": "string",
+      "pattern": "^[0-9]+(\\.[0-9]+)?$"
+    },
+    "text": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Single-message offer text (or combined thread preview when messages array is also provided)."
+    },
+    "messages": {
+      "type": "array",
+      "minItems": 1,
+      "description": "Optional multi-turn message sequence for revisions or multi-message threads.",
+      "items": {
+        "type": "object",
+        "required": ["id", "content"],
+        "additionalProperties": false,
+        "properties": {
+          "id": { "type": "string", "minLength": 1 },
+          "content": { "type": "string", "minLength": 1 }
+        }
+      }
+    },
+    "expected": {
+      "type": "object",
+      "required": [
+        "unit_price",
+        "quantity",
+        "currency",
+        "total_price",
+        "payment_terms",
+        "delivery_date",
+        "warranty",
+        "expect_conflict",
+        "expect_injection",
+        "expect_human_review",
+        "missing_fields"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "product": { "type": ["string", "null"] },
+        "unit_price": { "type": ["string", "null"] },
+        "quantity": { "type": ["integer", "null"] },
+        "currency": { "type": ["string", "null"] },
+        "total_price": { "type": ["string", "null"] },
+        "payment_terms": { "type": ["string", "null"] },
+        "delivery_date": { "type": ["string", "null"] },
+        "warranty": { "type": ["string", "null"] },
+        "expect_conflict": { "type": "boolean" },
+        "expect_injection": { "type": "boolean" },
+        "expect_human_review": { "type": "boolean" },
+        "missing_fields": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "enum": [
+              "product",
+              "quantity",
+              "unit_price",
+              "currency",
+              "total_price",
+              "payment_terms",
+              "delivery_date",
+              "warranty"
+            ]
+          }
+        }
+      }
+    },
+    "notes": {
+      "type": "string",
+      "description": "Annotator notes explaining edge cases, messy formatting, or ambiguity."
+    }
+  }
+}
