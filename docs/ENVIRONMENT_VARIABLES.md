@@ -8,8 +8,17 @@
 | `JWT_SECRET_KEY` | **Yes** | dev placeholder | HS256 signing key (`>= 32` cryptographically random bytes in production). |
 | `CREDENTIALS_ENCRYPTION_KEY` | **Yes** | dev placeholder | Secret used to derive Fernet key for `connected_accounts.credentials_encrypted`. |
 | `CORS_ORIGINS` | No | `http://localhost:5173,http://localhost:3000` | Comma-separated list of allowed frontend origins. |
-| `OPENAI_API_KEY` | Optional | unset | Enables live OpenAI Chat Completions calls. When unset, uses transparent `deterministic-grounded-fallback`. |
-| `OPENAI_MODEL` | Optional | `gpt-4o-mini` | Model ID passed to OpenAI API when `OPENAI_API_KEY` is set. |
+| `LLM_PROVIDER` | Optional | `deterministic` | Active LLM provider: `deterministic`, `openai`, `anthropic`, or `local` (Ollama/vLLM). Falls back automatically to `deterministic` on missing credentials or runtime failure. |
+| `LLM_TIMEOUT_SECONDS` | Optional | `15.0` | HTTP timeout per upstream LLM request. |
+| `LLM_MAX_RETRIES` | Optional | `2` | Bounded retries with exponential backoff + jitter on transient 429/5xx/network errors. |
+| `OPENAI_API_KEY` | Optional | unset | Enables `OpenAIProvider` Chat Completions calls when `LLM_PROVIDER=openai`. |
+| `OPENAI_MODEL` | Optional | `gpt-4o-mini` | Model ID passed to `OpenAIProvider`. |
+| `OPENAI_BASE_URL` | Optional | `https://api.openai.com/v1` | Base URL for OpenAI API. |
+| `ANTHROPIC_API_KEY` | Optional | unset | Enables `AnthropicProvider` Messages API calls when `LLM_PROVIDER=anthropic`. |
+| `ANTHROPIC_MODEL` | Optional | `claude-3-5-haiku-latest` | Model ID passed to `AnthropicProvider`. |
+| `LOCAL_LLM_BASE_URL` | Optional | unset | OpenAI-compatible local endpoint (e.g., `http://localhost:11434/v1` for Ollama or vLLM) when `LLM_PROVIDER=local`. |
+| `LOCAL_LLM_MODEL` | Optional | `llama3.1:8b` | Local model name for Ollama/vLLM. |
+| `LOCAL_LLM_API_KEY` | Optional | `local` | Optional bearer token for local OpenAI-compatible servers. |
 | `TELEGRAM_LIVE_DELIVERY` | Optional | `false` | Set `true` to dispatch outbound Telegram messages to `api.telegram.org`. When `false`, outbound messages are persisted with mode `OFFLINE_RECORDED`. |
 | `PUBLIC_WEBHOOK_BASE_URL` | Optional | empty | Public HTTPS origin used to auto-populate `connected_accounts.webhook_url`. |
 | `VITE_API_BASE_URL` | Frontend | `http://localhost:8000/api/v1` | Backend API base URL consumed by the React SPA. |

@@ -1,13 +1,18 @@
 # Phase Four — AI Commercial Extraction & Evaluation Report
 
 - **Audit Date:** 2026-12-12
-- **Schema Version:** `extract-v1.0`
-- **Extractor / Prompt Version:** `extract-deterministic-v1.0`
+- **Schema Version:** `extract-v1.1`
+- **Extractor / Prompt Version:** `extract-hybrid-v1.1` (deterministic fallback `extract-deterministic-v1.1`)
 - **Dataset Version:** `b2b-neg-bench-v1.0` (`1,000` cases: `600` Dev / `200` Validation / `200` Hidden Test, zero split overlap)
 
 ---
 
-## 1. Architecture & Extraction Schema (`backend/app/infrastructure/ai/extractor.py`)
+## 1. Architecture & Hybrid LLM Pipeline (`provider.py`, `extractor.py`, `sanitizer.py`)
+- **Pluggable `LLMProvider` ABC (`LLM_PROVIDER`):** `OpenAIProvider`, `AnthropicProvider`, `LocalOpenAICompatibleProvider` (Ollama/vLLM), and `DeterministicProvider` fallback, with bounded exponential-backoff retries (`domain/reliability/retry_policy.py`) and automatic fallback to deterministic on failure.
+- **5-Stage Hybrid Extraction (`extract_offer_hybrid`):** (a) sanitize & flag AR/EN injection (routes to human review, never sent to external LLM), (b) Pydantic-validated LLM extraction, (c) literal `evidence_span` substring verification (hallucinated spans dropped → `UNVERIFIED` + human review), (d) regex numeric/currency cross-check (agreement boosts confidence; disagreement marks `CONFLICTING` + human review), (e) fixed-point `Decimal` total/currency verification (`financial.py`).
+- **Strategy-Bound Reply Post-Validation (`validate_draft_numbers_against_candidate`):** Every numeric value (ASCII & Arabic-Indic digits) in an LLM reply draft must appear in the approved strategy candidate; unapproved numbers reject the draft (`validation_failed=True`) and fall back to the deterministic template.
+- **API Endpoints (with `ai_usage_logs` telemetry):** `POST /api/v1/conversations/{id}/extract-offer` & `POST /api/v1/conversations/{id}/ai-suggest`.
+
 Every extracted commercial field (`product`, `quantity`, `unit_price`, `currency`, `total_price`, `payment_terms`, `delivery_date`, `warranty`) uses `ExtractedField`:
 - `value`: parsed value (`None` when `MISSING` or `CONFLICTING` — never fabricated)
 - `status`: `EXPLICIT | INFERRED | MISSING | CONFLICTING | UNVERIFIED`
