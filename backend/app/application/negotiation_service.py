@@ -19,7 +19,11 @@ from app.domain.negotiation.models import (
     NegotiationState,
     OpponentConfig,
 )
-from app.domain.negotiation.opponent import build_opponent_issue_specs, simulate_opponent_response
+from app.domain.negotiation.opponent import build_opponent_issue_specs
+from app.domain.negotiation.opponent_personas import (
+    build_simulation_scorecard,
+    simulate_persona_opponent_turn,
+)
 from app.domain.negotiation.state_machine import TERMINAL_STATES, validate_negotiation_transition
 from app.domain.negotiation.strategy import generate_candidate_strategies
 from app.domain.negotiation.utility import evaluate_offer
@@ -346,15 +350,17 @@ def submit_offer(
     existing_rounds.append(round_row)
 
     opponent_round: NegotiationRound | None = None
-    # In SIMULATION mode, automatically run the independent Opponent Model when OUR_TEAM submits an offer
+    # In SIMULATION mode, automatically run the independent Persona Opponent Model when OUR_TEAM submits an offer
     if session.mode == NegotiationMode.SIMULATION.value and actor == NegotiationActor.OUR_TEAM:
         raw_cfg = session.opponent_sim_config_json or {}
         opp_cfg = OpponentConfig(**{k: v for k, v in raw_cfg.items() if k in OpponentConfig.__dataclass_fields__})
-        opp_decision = simulate_opponent_response(
-            issues,
+        opp_decision = simulate_persona_opponent_turn(
+            session_mode=session.mode,
+            our_issues=issues,
             incoming_terms=terms,
             config=opp_cfg,
             round_number=next_round_num,
+            language=str(raw_cfg.get("language") or "en"),
         )
         opp_eval = evaluate_offer(
             issues,
@@ -598,3 +604,42 @@ def reject_negotiation(
     db.refresh(evaluation)
     db.commit()
     return {"session": session, "evaluation": evaluation}
+
+
+def get_simulation_scorecard(
+    db: Session,
+    *,
+    organization_id: UUID,
+    session_id: UUID,
+) -> dict[str, Any]:
+    """Return a post-session coaching scorecard for SIMULATION sessions ONLY (rejects LIVE)."""
+    ws = get_negotiation_workspace(db, organization_id=organization_id, session_id=session_id)
+    session: NegotiationSession = ws["session"]
+    deal: Deal = ws["deal"]
+    rounds: list[NegotiationRound] = ws["rounds"]
+    raw_cfg = session.opponent_sim_config_json or {}
+    difficulty = str(raw_cfg.get("difficulty") or "MEDIUM")
+
+    round_dicts = [
+        {
+            "round_number": r.round_number,
+            "actor": r.actor,
+            "action_type": r.action_type,
+            "terms_json": r.terms_json or {},
+            "utility_score": float(r.utility_score) if r.utility_score is not None else None,
+            "is_feasible": r.is_feasible,
+        }
+        for r in rounds
+    ]
+    scorecard = build_simulation_scorecard(
+        session_mode=session.mode,
+        session_state=session.state,
+        difficulty=difficulty,
+        batna_utility=float(session.batna_utility),
+        max_rounds=session.max_rounds,
+        our_role=deal.our_role,
+        rounds=round_dicts,
+    )
+    scorecard["session_id"] = str(session.id)
+    scorecard["deal_id"] = str(deal.id)
+    return scorecard

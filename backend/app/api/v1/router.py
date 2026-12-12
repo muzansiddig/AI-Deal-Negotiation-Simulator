@@ -11,6 +11,7 @@ from app.api.v1 import (
     deals,
     knowledge,
     leads,
+    mcp,
     members,
     negotiations,
     organizations,
@@ -30,3 +31,4 @@ api_router.include_router(knowledge.router)
 api_router.include_router(approvals.router)
 api_router.include_router(channels.router)
 api_router.include_router(analytics.router)
+api_router.include_router(mcp.router)

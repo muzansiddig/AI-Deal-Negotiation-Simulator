@@ -92,6 +92,17 @@ def get_evaluation(
     return _to_eval(ws["evaluation"])
 
 
+@router.get("/{session_id}/scorecard", response_model=dict)
+def get_simulation_scorecard(
+    session_id: UUID,
+    ctx: TenantContext = Depends(require_permission(Permission.DEAL_READ)),
+    db: Session = Depends(get_db),
+) -> dict:
+    return negotiation_service.get_simulation_scorecard(
+        db, organization_id=ctx.organization_id, session_id=session_id
+    )
+
+
 @router.post("/{session_id}/offers", response_model=dict, status_code=status.HTTP_201_CREATED)
 def submit_offer(
     session_id: UUID,
