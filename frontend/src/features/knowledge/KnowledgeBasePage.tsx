@@ -1,11 +1,13 @@
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useTranslation } from "react-i18next";
 import { apiRequest } from "@/lib/apiClient";
 import { useAuthStore } from "@/lib/authStore";
 import type { KnowledgeDocumentItem, KnowledgeSearchHit } from "@/lib/types";
 import { Alert, Badge, Button, Card, Input, Select } from "@/components/ui";
 
 export function KnowledgeBasePage() {
+  const { t } = useTranslation();
   const queryClient = useQueryClient();
   const orgId = useAuthStore((s) => s.activeOrganizationId);
   const [title, setTitle] = useState("");
@@ -30,7 +32,7 @@ export function KnowledgeBasePage() {
     onSuccess: () => {
       setTitle("");
       setContent("");
-      setFeedback({ type: "success", text: "Document chunked and indexed in tenant Knowledge Base." });
+      setFeedback({ type: "success", text: t("knowledge.savedSuccess") });
       queryClient.invalidateQueries({ queryKey: ["kb-docs"] });
     },
     onError: (err) => setFeedback({ type: "error", text: (err as Error).message }),
@@ -39,7 +41,7 @@ export function KnowledgeBasePage() {
   const deleteMutation = useMutation({
     mutationFn: (id: string) => apiRequest(`/knowledge/documents/${id}`, { method: "DELETE" }),
     onSuccess: () => {
-      setFeedback({ type: "success", text: "Document soft-deleted." });
+      setFeedback({ type: "success", text: t("knowledge.deletedSuccess") });
       queryClient.invalidateQueries({ queryKey: ["kb-docs"] });
     },
     onError: (err) => setFeedback({ type: "error", text: (err as Error).message }),
@@ -60,17 +62,15 @@ export function KnowledgeBasePage() {
   return (
     <div className="space-y-6">
       <div>
-        <h1 className="text-2xl font-bold text-white">Business Knowledge Base</h1>
-        <p className="text-sm text-slate-400">
-          Tenant-isolated PostgreSQL Full-Text Search with document versioning and prompt-injection isolation.
-        </p>
+        <h1 className="text-2xl font-bold text-white">{t("knowledge.title")}</h1>
+        <p className="text-sm text-slate-400">{t("knowledge.subtitle")}</p>
       </div>
 
       {feedback && <Alert variant={feedback.type} message={feedback.text} />}
 
       <div className="grid gap-6 lg:grid-cols-2">
         <Card className="space-y-3">
-          <h2 className="text-sm font-semibold text-white">Add Verified Business Document</h2>
+          <h2 className="text-sm font-semibold text-white">{t("knowledge.addDoc")}</h2>
           <Input
             placeholder="Document Title (e.g. Enterprise Pricing & SLA Policy)"
             value={title}
@@ -81,15 +81,15 @@ export function KnowledgeBasePage() {
             value={sourceType}
             onChange={(e) => setSourceType(e.target.value)}
           >
-            <option value="MANUAL">MANUAL</option>
-            <option value="TXT">TXT</option>
-            <option value="CSV">CSV</option>
-            <option value="STRUCTURED_RECORD">STRUCTURED_RECORD</option>
+            <option value="MANUAL">Manual Entry</option>
+            <option value="TXT">Text Document</option>
+            <option value="CSV">Price Sheet (CSV)</option>
+            <option value="STRUCTURED_RECORD">Approved Record</option>
           </Select>
           <textarea
             rows={5}
             className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-slate-100 focus:border-indigo-500 focus:outline-none"
-            placeholder="Enter verified pricing tiers, refund rules, SLA commitments..."
+            placeholder="Enter verified pricing tiers, warranty rules, delivery terms..."
             value={content}
             onChange={(e) => setContent(e.target.value)}
           />
@@ -97,20 +97,20 @@ export function KnowledgeBasePage() {
             disabled={!title.trim() || !content.trim() || createMutation.isPending}
             onClick={() => createMutation.mutate()}
           >
-            Index Document
+            {t("knowledge.indexButton")}
           </Button>
         </Card>
 
         <Card className="space-y-3">
-          <h2 className="text-sm font-semibold text-white">Test Tenant-Scoped Retrieval (PostgreSQL FTS)</h2>
+          <h2 className="text-sm font-semibold text-white">{t("knowledge.searchTitle")}</h2>
           <div className="flex gap-2">
             <Input
-              placeholder="Search business knowledge..."
+              placeholder={t("knowledge.searchPlaceholder")}
               value={searchTerm}
               onChange={(e) => setSearchTerm(e.target.value)}
             />
             <Button variant="secondary" onClick={handleSearch}>
-              Search
+              {t("common.search")}
             </Button>
           </div>
           <div className="space-y-2">
@@ -120,10 +120,8 @@ export function KnowledgeBasePage() {
                 className="rounded-lg border border-slate-800 bg-slate-950/70 p-2.5 text-xs"
               >
                 <div className="flex justify-between font-semibold text-indigo-300">
-                  <span>
-                    {h.title} (v{h.version} #{h.chunk_index})
-                  </span>
-                  <span>rank {h.score}</span>
+                  <span>{h.title}</span>
+                  <span className="text-slate-400">v{h.version}</span>
                 </div>
                 <p className="mt-1 text-slate-300">{h.content}</p>
               </div>
@@ -133,9 +131,9 @@ export function KnowledgeBasePage() {
       </div>
 
       <Card className="space-y-3">
-        <h2 className="text-sm font-semibold text-white">Indexed Documents</h2>
+        <h2 className="text-sm font-semibold text-white">{t("knowledge.indexedDocs")}</h2>
         {!docsQuery.data?.length ? (
-          <p className="text-sm text-slate-400">No documents uploaded yet.</p>
+          <p className="text-sm text-slate-400">{t("knowledge.noDocs")}</p>
         ) : (
           <div className="divide-y divide-slate-800">
             {docsQuery.data.map((doc) => (
@@ -143,7 +141,7 @@ export function KnowledgeBasePage() {
                 <div>
                   <div className="text-sm font-semibold text-white">{doc.title}</div>
                   <div className="text-xs text-slate-400">
-                    {doc.source_type} • v{doc.current_version} • {doc.chunk_count} chunk(s)
+                    v{doc.current_version} • {doc.chunk_count} section(s)
                   </div>
                 </div>
                 <div className="flex items-center gap-2">
@@ -153,7 +151,7 @@ export function KnowledgeBasePage() {
                     variant="danger"
                     onClick={() => deleteMutation.mutate(doc.id)}
                   >
-                    Delete
+                    {t("common.delete")}
                   </Button>
                 </div>
               </div>

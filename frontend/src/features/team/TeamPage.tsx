@@ -3,8 +3,10 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
+import { useTranslation } from "react-i18next";
 import { apiRequest } from "@/lib/apiClient";
 import { useAuthStore } from "@/lib/authStore";
+import { labelEnum } from "@/lib/labels";
 import type {
   InvitationItem,
   MemberItem,
@@ -26,6 +28,7 @@ const acceptSchema = z.object({
 });
 
 export function TeamPage() {
+  const { t } = useTranslation();
   const queryClient = useQueryClient();
   const { activeOrganizationId, organizations, setOrganizations, setActiveOrganizationId } =
     useAuthStore();
@@ -109,10 +112,8 @@ export function TeamPage() {
   return (
     <div className="space-y-6">
       <div>
-        <h1 className="text-2xl font-bold text-white">Team &amp; Invitations</h1>
-        <p className="text-sm text-slate-400">
-          Role-based access control enforced by FastAPI RBAC and PostgreSQL RLS.
-        </p>
+        <h1 className="text-2xl font-bold text-white">{t("team.title")}</h1>
+        <p className="text-sm text-slate-400">{t("team.subtitle")}</p>
       </div>
 
       {statusMsg && <Alert variant={statusMsg.type} message={statusMsg.text} />}
@@ -129,7 +130,7 @@ export function TeamPage() {
 
       <div className="grid gap-6 lg:grid-cols-2">
         <Card className="space-y-4">
-          <h2 className="text-base font-semibold text-white">Organization Members</h2>
+          <h2 className="text-base font-semibold text-white">{t("team.membersTitle")}</h2>
           {membersQuery.isLoading ? (
             <p className="text-sm text-slate-400">Loading members...</p>
           ) : (
@@ -154,12 +155,12 @@ export function TeamPage() {
                     >
                       {ROLES.map((r) => (
                         <option key={r} value={r}>
-                          {r}
+                          {labelEnum(t, "role", r)}
                         </option>
                       ))}
                     </Select>
                   ) : (
-                    <Badge variant="info">{m.role}</Badge>
+                    <Badge variant="info">{labelEnum(t, "role", m.role)}</Badge>
                   )}
                 </div>
               ))}
@@ -184,7 +185,7 @@ export function TeamPage() {
                   <Select aria-label="Invitation role" {...inviteForm.register("role")}>
                     {ROLES.map((r) => (
                       <option key={r} value={r}>
-                        {r}
+                        {labelEnum(t, "role", r)}
                       </option>
                     ))}
                   </Select>

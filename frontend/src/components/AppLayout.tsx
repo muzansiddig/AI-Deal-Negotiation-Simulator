@@ -23,6 +23,7 @@ import { apiRequest } from "@/lib/apiClient";
 import { useAuthStore } from "@/lib/authStore";
 import type { OrganizationDetailResponse } from "@/lib/types";
 import { setAppLanguage, type SupportedLanguage } from "@/i18n";
+import { labelEnum } from "@/lib/labels";
 import { Badge, Button, Select } from "./ui";
 
 export function AppLayout({ children }: { children: ReactNode }) {
@@ -136,8 +137,8 @@ export function AppLayout({ children }: { children: ReactNode }) {
           </Select>
           {orgDetail && (
             <div className="mt-2 flex flex-wrap gap-1.5">
-              <Badge variant="info">{orgDetail.organization.role}</Badge>
-              <Badge>{orgDetail.organization.plan_tier}</Badge>
+              <Badge variant="info">{labelEnum(t, "role", orgDetail.organization.role)}</Badge>
+              <Badge>{labelEnum(t, "plan", orgDetail.organization.plan_tier)}</Badge>
             </div>
           )}
         </div>

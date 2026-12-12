@@ -1,8 +1,10 @@
 import { useState, type FormEvent } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useTranslation } from "react-i18next";
 import { Activity, AlertTriangle, CheckCircle2, Plug, Unplug } from "lucide-react";
 import { apiRequest } from "@/lib/apiClient";
 import { useAuthStore } from "@/lib/authStore";
+import { labelEnum } from "@/lib/labels";
 import type {
   ChannelCapabilityItem,
   ChannelHealthResult,
@@ -11,7 +13,15 @@ import type {
 } from "@/lib/types";
 import { Badge, Button, Card, Input } from "@/components/ui";
 
+const PROVIDER_SUMMARY: Record<string, string> = {
+  TELEGRAM: "Receive supplier quotes and send approved replies via Telegram.",
+  WHATSAPP: "Connect your WhatsApp Business number for supplier messaging.",
+  EMAIL: "Sync supplier email threads and commercial quotation attachments.",
+  INSTAGRAM: "Optional business messaging integration for social inquiries.",
+};
+
 export function ChannelsPage() {
+  const { t } = useTranslation();
   const queryClient = useQueryClient();
   const orgId = useAuthStore((s) => s.activeOrganizationId);
 
@@ -68,7 +78,7 @@ export function ChannelsPage() {
         method: "POST",
       }),
     onSuccess: (res) => {
-      setHealthBanner(`${res.account.display_name}: [${res.mode}] ${res.detail}`);
+      setHealthBanner(`${res.account.display_name}: ${res.healthy ? "Connected" : res.detail}`);
       queryClient.invalidateQueries({ queryKey: ["channel-accounts"] });
     },
     onError: (err: Error) => setErrorMsg(err.message),
@@ -94,10 +104,8 @@ export function ChannelsPage() {
   return (
     <div className="space-y-6">
       <div>
-        <h1 className="text-2xl font-bold tracking-tight">Social Channel Integrations</h1>
-        <p className="mt-1 text-sm text-slate-400">
-          Connect organization messaging channels with Fernet-encrypted credentials and secret-verified webhooks.
-        </p>
+        <h1 className="text-2xl font-bold tracking-tight">{t("channels.title")}</h1>
+        <p className="mt-1 text-sm text-slate-400">{t("channels.subtitle")}</p>
       </div>
 
       {errorMsg && (
@@ -118,19 +126,15 @@ export function ChannelsPage() {
             <AlertTriangle className="mt-0.5 h-5 w-5 text-amber-400" />
             <div className="space-y-2 text-sm">
               <div className="font-semibold text-amber-200">
-                Save Webhook Secret Once — {createdSecret.displayName}
+                {t("channels.saveSecretTitle")} — {createdSecret.displayName}
               </div>
-              <p className="text-slate-300">
-                Configure Telegram <code className="text-amber-300">setWebhook</code> to send header{" "}
-                <code className="text-amber-300">X-Telegram-Bot-Api-Secret-Token</code> with this secret. It is
-                hashed in PostgreSQL and cannot be displayed again.
-              </p>
+              <p className="text-slate-300">{t("channels.saveSecretBody")}</p>
               <div className="rounded bg-slate-950 p-3 font-mono text-xs text-slate-200 space-y-1">
                 <div>Endpoint: {createdSecret.endpointPath}</div>
                 <div>Secret: {createdSecret.secret}</div>
               </div>
               <Button size="sm" variant="ghost" onClick={() => setCreatedSecret(null)}>
-                I have saved this secret
+                {t("channels.savedSecretAck")}
               </Button>
             </div>
           </div>
@@ -141,15 +145,18 @@ export function ChannelsPage() {
         {(capabilities || []).map((cap) => (
           <Card key={cap.provider} className="p-4 space-y-2">
             <div className="flex items-center justify-between">
-              <span className="font-semibold text-slate-100">{cap.provider}</span>
-              <Badge variant={cap.implementation_status === "PRODUCTION_READY" ? "success" : "warning"}>
-                {cap.implementation_status === "PRODUCTION_READY" ? "Ready" : "Interface Only"}
+              <span className="font-semibold text-slate-100">
+                {cap.provider.charAt(0) + cap.provider.slice(1).toLowerCase()}
+              </span>
+              <Badge variant={cap.implementation_status === "PRODUCTION_READY" ? "success" : "info"}>
+                {cap.implementation_status === "PRODUCTION_READY"
+                  ? t("channels.ready")
+                  : t("channels.setupRequired")}
               </Badge>
             </div>
-            <p className="text-xs text-slate-400 leading-relaxed">{cap.external_blocker_notes}</p>
-            <div className="text-xs text-slate-500">
-              Required: {cap.required_credentials.join(", ")}
-            </div>
+            <p className="text-xs text-slate-400 leading-relaxed">
+              {PROVIDER_SUMMARY[cap.provider] || "Connect your business messaging channel."}
+            </p>
           </Card>
         ))}
       </div>
@@ -157,23 +164,27 @@ export function ChannelsPage() {
       <Card className="p-5">
         <h2 className="mb-4 text-base font-semibold flex items-center gap-2">
           <Plug className="h-4 w-4 text-indigo-400" />
-          Connect Telegram Bot
+          {t("channels.connectTelegram")}
         </h2>
         <form onSubmit={handleSubmit} className="grid gap-4 md:grid-cols-3">
           <div>
-            <label className="mb-1 block text-xs font-medium text-slate-400">Bot Display Name</label>
+            <label htmlFor="chan-name" className="mb-1 block text-xs font-medium text-slate-400">
+              Channel Name
+            </label>
             <Input
+              id="chan-name"
               required
-              placeholder="Acme Sales Bot"
+              placeholder="Procurement Bot"
               value={displayName}
               onChange={(e) => setDisplayName(e.target.value)}
             />
           </div>
           <div>
-            <label className="mb-1 block text-xs font-medium text-slate-400">
-              Telegram Bot Token (@BotFather)
+            <label htmlFor="chan-token" className="mb-1 block text-xs font-medium text-slate-400">
+              Telegram Bot Token
             </label>
             <Input
+              id="chan-token"
               required
               type="password"
               placeholder="123456789:ABCdef..."
@@ -182,29 +193,30 @@ export function ChannelsPage() {
             />
           </div>
           <div>
-            <label className="mb-1 block text-xs font-medium text-slate-400">
-              Public Webhook URL (Optional)
+            <label htmlFor="chan-webhook" className="mb-1 block text-xs font-medium text-slate-400">
+              Callback URL (Optional)
             </label>
             <Input
-              placeholder="https://api.example.com/api/v1/webhooks/telegram/..."
+              id="chan-webhook"
+              placeholder="https://your-domain.com/api/v1/webhooks/telegram/..."
               value={webhookUrl}
               onChange={(e) => setWebhookUrl(e.target.value)}
             />
           </div>
           <div className="md:col-span-3">
             <Button type="submit" disabled={connectMutation.isPending}>
-              {connectMutation.isPending ? "Encrypting & Connecting..." : "Connect Telegram Channel"}
+              {connectMutation.isPending ? t("common.loading") : t("channels.connectTelegram")}
             </Button>
           </div>
         </form>
       </Card>
 
       <Card className="p-5">
-        <h2 className="mb-4 text-base font-semibold">Connected Accounts</h2>
+        <h2 className="mb-4 text-base font-semibold">{t("channels.connectedAccounts")}</h2>
         {isLoading ? (
-          <div className="text-sm text-slate-400">Loading connected accounts...</div>
+          <div className="text-sm text-slate-400">{t("common.loading")}</div>
         ) : !accounts || accounts.length === 0 ? (
-          <div className="text-sm text-slate-400">No social channels connected for this organization yet.</div>
+          <div className="text-sm text-slate-400">{t("channels.noAccounts")}</div>
         ) : (
           <div className="space-y-3">
             {accounts.map((acc) => (
@@ -215,7 +227,9 @@ export function ChannelsPage() {
                 <div className="space-y-1">
                   <div className="flex items-center gap-2">
                     <span className="font-medium text-slate-100">{acc.display_name}</span>
-                    <Badge variant="info">{acc.provider}</Badge>
+                    <Badge variant="info">
+                      {acc.provider.charAt(0) + acc.provider.slice(1).toLowerCase()}
+                    </Badge>
                     <Badge
                       variant={
                         acc.status === "CONNECTED"
@@ -225,15 +239,20 @@ export function ChannelsPage() {
                             : "default"
                       }
                     >
-                      {acc.status}
+                      {labelEnum(t, "status", acc.status)}
                     </Badge>
                   </div>
-                  <div className="text-xs text-slate-400 font-mono">
-                    Webhook: {acc.webhook_endpoint_path} · Bot ID: {acc.external_account_id}
-                  </div>
                   {acc.last_error && (
-                    <div className="text-xs text-rose-400">Last error: {acc.last_error}</div>
+                    <div className="text-xs text-rose-400">{acc.last_error}</div>
                   )}
+                  <details className="text-xs text-slate-500">
+                    <summary className="cursor-pointer hover:text-slate-300">
+                      {t("channels.devDetailsToggle")}
+                    </summary>
+                    <div className="mt-1 font-mono text-[11px] text-slate-400">
+                      Endpoint: {acc.webhook_endpoint_path} · Account ID: {acc.external_account_id}
+                    </div>
+                  </details>
                 </div>
 
                 <div className="flex items-center gap-2">
@@ -244,7 +263,7 @@ export function ChannelsPage() {
                     disabled={healthMutation.isPending}
                   >
                     <Activity className="h-3.5 w-3.5" />
-                    Health Check
+                    {t("channels.checkConnection")}
                   </Button>
                   {acc.status === "CONNECTED" && (
                     <Button
@@ -254,7 +273,7 @@ export function ChannelsPage() {
                       disabled={disconnectMutation.isPending}
                     >
                       <Unplug className="h-3.5 w-3.5" />
-                      Disconnect
+                      {t("channels.disconnect")}
                     </Button>
                   )}
                   {acc.status === "DISCONNECTED" && (

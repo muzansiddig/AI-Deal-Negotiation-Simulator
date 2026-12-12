@@ -1,8 +1,10 @@
 import { useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useTranslation } from "react-i18next";
 import { apiRequest } from "@/lib/apiClient";
 import { useAuthStore } from "@/lib/authStore";
+import { labelEnum } from "@/lib/labels";
 import type {
   DealItem,
   DealRole,
@@ -14,6 +16,7 @@ import type {
 import { Alert, Badge, Button, Card, Input, Select } from "@/components/ui";
 
 export function DealsPage() {
+  const { t } = useTranslation();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const orgId = useAuthStore((s) => s.activeOrganizationId);
@@ -130,18 +133,14 @@ export function DealsPage() {
   return (
     <div className="space-y-6">
       <div>
-        <h1 className="text-2xl font-bold text-white">Deals Pipeline</h1>
-        <p className="text-sm text-slate-400">
-          Multi-issue commercial deals with weighted utility curves, hard bounds, and LIVE vs SIMULATION sessions.
-        </p>
+        <h1 className="text-2xl font-bold text-white">{t("deals.title")}</h1>
+        <p className="text-sm text-slate-400">{t("deals.subtitle")}</p>
       </div>
 
       {feedback && <Alert variant={feedback.type} message={feedback.text} />}
 
       <Card className="space-y-3">
-        <h2 className="text-sm font-semibold text-white">
-          Create Multi-Issue Deal (Price 60% + Payment Terms 25% + Delivery Threshold 15%)
-        </h2>
+        <h2 className="text-sm font-semibold text-white">{t("deals.createDeal")}</h2>
         <div className="grid gap-3 sm:grid-cols-3">
           <Select
             aria-label="Deal customer"
@@ -221,7 +220,7 @@ export function DealsPage() {
           disabled={!customerId || !title.trim() || createDealMutation.isPending}
           onClick={() => createDealMutation.mutate()}
         >
-          Create Multi-Issue Deal
+          {t("deals.createDeal")}
         </Button>
       </Card>
 
@@ -232,11 +231,13 @@ export function DealsPage() {
               <div>
                 <div className="flex items-center gap-2">
                   <h3 className="text-base font-bold text-white">{deal.title}</h3>
-                  <Badge variant="info">{deal.our_role}</Badge>
-                  <Badge variant={deal.status === "WON" ? "success" : "default"}>{deal.status}</Badge>
+                  <Badge variant="info">{deal.our_role === "BUYER" ? "Buyer" : "Seller"}</Badge>
+                  <Badge variant={deal.status === "WON" ? "success" : "default"}>
+                    {labelEnum(t, "status", deal.status)}
+                  </Badge>
                 </div>
                 <p className="text-xs text-slate-400">
-                  Customer: {deal.customer_name} • Currency: {deal.currency} • {deal.issues.length} weighted issues
+                  {deal.customer_name} • {deal.currency} • {deal.issues.length} terms
                 </p>
               </div>
               <div className="flex flex-wrap gap-2">
@@ -244,7 +245,7 @@ export function DealsPage() {
                   size="sm"
                   onClick={() => startSessionMutation.mutate({ dealId: deal.id, mode: "LIVE" })}
                 >
-                  Start LIVE Negotiation
+                  {t("deals.startLive")}
                 </Button>
                 <Button
                   size="sm"
@@ -253,7 +254,7 @@ export function DealsPage() {
                     startSessionMutation.mutate({ dealId: deal.id, mode: "SIMULATION" })
                   }
                 >
-                  Run Opponent SIMULATION
+                  {t("deals.startSim")}
                 </Button>
               </div>
             </div>
@@ -266,11 +267,10 @@ export function DealsPage() {
                 >
                   <div className="flex justify-between font-semibold text-slate-200">
                     <span>{iss.label}</span>
-                    <span className="text-indigo-300">w={Number(iss.weight).toFixed(2)}</span>
+                    <span className="text-indigo-300">{Math.round(Number(iss.weight) * 100)}%</span>
                   </div>
                   <div className="mt-1 text-[11px] text-slate-400">
-                    Curve: {iss.utility_curve} | Target: {String(iss.target_value)} | Res:{" "}
-                    {String(iss.reservation_value)}
+                    Target: {String(iss.target_value)} • Limit: {String(iss.reservation_value)}
                   </div>
                 </div>
               ))}
@@ -278,9 +278,7 @@ export function DealsPage() {
           </Card>
         ))}
         {!dealsQuery.isLoading && !dealsQuery.data?.items.length && (
-          <p className="text-sm text-slate-400">
-            No deals yet. Create a customer first, then define a multi-issue deal above.
-          </p>
+          <p className="text-sm text-slate-400">{t("deals.noDeals")}</p>
         )}
       </div>
     </div>

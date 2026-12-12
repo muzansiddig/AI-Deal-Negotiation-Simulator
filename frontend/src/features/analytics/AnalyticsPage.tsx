@@ -149,7 +149,7 @@ export function AnalyticsPage() {
               </div>
               <div className="mt-1 text-xs text-slate-400">
                 {data.ai_and_governance.ai_suggestion_acceptance_rate !== null
-                  ? "Approved SEND_AI_REPLY"
+                  ? t("analytics.aiAcceptanceRate")
                   : t("analytics.noDecidedSuggestions")}
               </div>
             </Card>
@@ -225,7 +225,7 @@ export function AnalyticsPage() {
 
           <div className="grid gap-4 md:grid-cols-2">
             <Card className="space-y-4 p-5">
-              <h2 className="text-sm font-semibold text-slate-200">Communication &amp; Webhook Health</h2>
+              <h2 className="text-sm font-semibold text-slate-200">{t("analytics.commSection")}</h2>
               <div className="grid gap-4 sm:grid-cols-2">
                 <div>
                   <div className="mb-2 text-xs font-medium text-slate-400">By Conversation Status</div>
@@ -237,36 +237,34 @@ export function AnalyticsPage() {
                 </div>
               </div>
               <div className="border-t border-slate-800 pt-3">
-                <div className="mb-2 text-xs font-medium text-slate-400">Webhook Events</div>
-                <KeyValueList data={data.communication.webhook_events_by_status} emptyLabel="No webhook events recorded." />
+                <div className="mb-2 text-xs font-medium text-slate-400">Inbound Delivery Status</div>
+                <KeyValueList data={data.communication.webhook_events_by_status} emptyLabel="No inbound deliveries recorded." />
               </div>
             </Card>
 
             <Card className="space-y-4 p-5">
-              <h2 className="text-sm font-semibold text-slate-200">
-                Negotiation Intelligence (Segregated)
-              </h2>
+              <h2 className="text-sm font-semibold text-slate-200">{t("analytics.negSection")}</h2>
               <div className="grid gap-4 sm:grid-cols-2">
                 <div>
                   <div className="mb-2 flex items-center gap-1.5 text-xs font-medium text-slate-400">
-                    <span>LIVE Sessions</span>
-                    <Badge variant="success">LIVE</Badge>
+                    <span>Live Negotiations</span>
+                    <Badge variant="success">Live</Badge>
                   </div>
                   <KeyValueList data={data.negotiation.live_sessions_by_state} emptyLabel="No live sessions." />
                 </div>
                 <div>
                   <div className="mb-2 flex items-center gap-1.5 text-xs font-medium text-slate-400">
-                    <span>SIMULATION Sessions</span>
-                    <Badge variant="warning">SIM</Badge>
+                    <span>Practice Sessions</span>
+                    <Badge variant="warning">Practice</Badge>
                   </div>
-                  <KeyValueList data={data.negotiation.simulation_sessions_by_state} emptyLabel="No simulations." />
+                  <KeyValueList data={data.negotiation.simulation_sessions_by_state} emptyLabel="No practice sessions." />
                 </div>
               </div>
               <div className="flex flex-wrap gap-4 border-t border-slate-800 pt-3 text-xs text-slate-400">
                 <span>Deals: {data.negotiation.total_deals}</span>
-                <span>Evaluations: {data.negotiation.evaluations_count}</span>
+                <span>Completed Reviews: {data.negotiation.evaluations_count}</span>
                 <span>
-                  Constraint Compliance:{" "}
+                  Policy Compliance:{" "}
                   {data.negotiation.avg_constraint_compliance_rate !== null
                     ? `${(data.negotiation.avg_constraint_compliance_rate * 100).toFixed(1)}%`
                     : "N/A"}
@@ -277,7 +275,7 @@ export function AnalyticsPage() {
             <Card className="space-y-3 p-5">
               <h2 className="flex items-center gap-2 text-sm font-semibold text-slate-200">
                 <ShieldAlert className="h-4 w-4 text-amber-400" aria-hidden="true" />
-                AI Governance &amp; Human Approvals
+                {t("analytics.govSection")}
               </h2>
               <div className="grid grid-cols-2 gap-3 text-xs">
                 <div className="rounded border border-slate-800 bg-slate-900/50 p-3">

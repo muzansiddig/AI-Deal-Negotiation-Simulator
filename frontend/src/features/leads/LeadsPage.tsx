@@ -1,7 +1,9 @@
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useTranslation } from "react-i18next";
 import { apiRequest } from "@/lib/apiClient";
 import { useAuthStore } from "@/lib/authStore";
+import { labelEnum } from "@/lib/labels";
 import type { LeadStatus, PaginatedCustomers, PaginatedLeads } from "@/lib/types";
 import { Alert, Badge, Button, Card, Input, Select } from "@/components/ui";
 
@@ -17,6 +19,7 @@ const LEAD_STATUSES: LeadStatus[] = [
 ];
 
 export function LeadsPage() {
+  const { t } = useTranslation();
   const queryClient = useQueryClient();
   const orgId = useAuthStore((s) => s.activeOrganizationId);
   const [customerId, setCustomerId] = useState("");
@@ -52,7 +55,7 @@ export function LeadsPage() {
         }),
       }),
     onSuccess: () => {
-      setFeedback({ type: "success", text: "Lead created with deterministic qualification score." });
+      setFeedback({ type: "success", text: t("leads.createdSuccess") });
       queryClient.invalidateQueries({ queryKey: ["leads"] });
     },
     onError: (err) => setFeedback({ type: "error", text: (err as Error).message }),
@@ -71,23 +74,21 @@ export function LeadsPage() {
   return (
     <div className="space-y-6">
       <div>
-        <h1 className="text-2xl font-bold text-white">Leads Pipeline</h1>
-        <p className="text-sm text-slate-400">
-          Explainable deterministic BANT qualification scoring — every point is auditable.
-        </p>
+        <h1 className="text-2xl font-bold text-white">{t("leads.title")}</h1>
+        <p className="text-sm text-slate-400">{t("leads.subtitle")}</p>
       </div>
 
       {feedback && <Alert variant={feedback.type} message={feedback.text} />}
 
       <Card className="space-y-3">
-        <h2 className="text-sm font-semibold text-white">Qualify &amp; Create Lead</h2>
+        <h2 className="text-sm font-semibold text-white">{t("leads.createTitle")}</h2>
         <div className="grid gap-3 sm:grid-cols-3">
           <Select
             aria-label="Lead customer"
             value={customerId}
             onChange={(e) => setCustomerId(e.target.value)}
           >
-            <option value="">Select Customer...</option>
+            <option value="">Select Contact...</option>
             {(customersQuery.data?.items || []).map((c) => (
               <option key={c.id} value={c.id}>
                 {c.display_name}
@@ -125,7 +126,7 @@ export function LeadsPage() {
           disabled={!customerId || createMutation.isPending}
           onClick={() => createMutation.mutate()}
         >
-          Create &amp; Score Lead
+          {t("leads.createBtn")}
         </Button>
       </Card>
 
@@ -136,12 +137,12 @@ export function LeadsPage() {
               <div>
                 <h3 className="text-base font-bold text-white">{lead.customer_name}</h3>
                 <p className="text-xs text-slate-400">
-                  Est. Value: {lead.currency} {Number(lead.estimated_value).toLocaleString()} • Source: {lead.source}
+                  {lead.currency} {Number(lead.estimated_value).toLocaleString()}
                 </p>
               </div>
               <div className="flex items-center gap-2">
                 <Badge variant={lead.qualification_score >= 60 ? "success" : "warning"}>
-                  Score: {lead.qualification_score}/100
+                  {lead.qualification_score}/100
                 </Badge>
                 <Select
                   aria-label={`Lead status for ${lead.customer_name}`}
@@ -153,32 +154,24 @@ export function LeadsPage() {
                 >
                   {LEAD_STATUSES.map((s) => (
                     <option key={s} value={s}>
-                      {s}
+                      {labelEnum(t, "status", s)}
                     </option>
                   ))}
                 </Select>
               </div>
             </div>
-            <div className="grid gap-2 sm:grid-cols-3">
-              {lead.score_breakdown.map((b) => (
-                <div
-                  key={b.criterion}
-                  className="rounded-lg border border-slate-800 bg-slate-950/70 p-2 text-xs"
-                >
-                  <div className="flex justify-between font-medium text-slate-200">
-                    <span>{b.criterion}</span>
-                    <span className="text-indigo-300">
-                      {b.points}/{b.max_points}
-                    </span>
-                  </div>
-                  <div className="mt-0.5 text-[11px] text-slate-400">{b.reason}</div>
-                </div>
+            <div className="flex flex-wrap gap-1.5">
+              {(lead.score_breakdown || []).map((b) => (
+                <Badge key={b.criterion} variant={b.points > 0 ? "info" : "default"}>
+                  {b.criterion.replace(/_/g, " ")}: +{b.points}
+                </Badge>
               ))}
             </div>
           </Card>
         ))}
+
         {!leadsQuery.isLoading && !leadsQuery.data?.items.length && (
-          <p className="text-sm text-slate-400">No leads created yet.</p>
+          <p className="text-sm text-slate-400">{t("leads.noLeads")}</p>
         )}
       </div>
     </div>

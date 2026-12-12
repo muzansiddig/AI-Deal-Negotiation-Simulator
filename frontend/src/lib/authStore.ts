@@ -49,6 +49,13 @@ export const useAuthStore = create<AuthState>()(
     }),
     {
       name: "nexanegotiation-auth-v1",
+      // Never persist refreshToken in localStorage; the backend stores it in an httpOnly cookie.
+      partialize: (state) => ({
+        user: state.user,
+        organizations: state.organizations,
+        activeOrganizationId: state.activeOrganizationId,
+        accessToken: state.accessToken,
+      }),
     },
   ),
 );

@@ -3,8 +3,10 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
+import { useTranslation } from "react-i18next";
 import { apiRequest } from "@/lib/apiClient";
 import { useAuthStore } from "@/lib/authStore";
+import { labelEnum } from "@/lib/labels";
 import type { OrganizationDetailResponse, OrganizationPolicy } from "@/lib/types";
 import { Alert, Button, Card, Input, Select } from "@/components/ui";
 
@@ -29,6 +31,7 @@ type PolicyFormInput = z.input<typeof policySchema>;
 type PolicyFormValues = z.output<typeof policySchema>;
 
 export function PolicySettingsPage() {
+  const { t } = useTranslation();
   const queryClient = useQueryClient();
   const orgId = useAuthStore((s) => s.activeOrganizationId);
   const [feedback, setFeedback] = useState<{ type: "error" | "success"; text: string } | null>(
@@ -90,7 +93,7 @@ export function PolicySettingsPage() {
         }),
       }),
     onSuccess: () => {
-      setFeedback({ type: "success", text: "Organization policy saved and audit-logged." });
+      setFeedback({ type: "success", text: t("settings.savedSuccess") });
       queryClient.invalidateQueries({ queryKey: ["org-current", orgId] });
       queryClient.invalidateQueries({ queryKey: ["audit-recent", orgId] });
     },
@@ -100,17 +103,15 @@ export function PolicySettingsPage() {
   return (
     <div className="max-w-2xl space-y-6">
       <div>
-        <h1 className="text-2xl font-bold text-white">Organization Policies &amp; AI Autonomy</h1>
-        <p className="text-sm text-slate-400">
-          Configure backend-enforced negotiation constraints and approval thresholds.
-        </p>
+        <h1 className="text-2xl font-bold text-white">{t("settings.title")}</h1>
+        <p className="text-sm text-slate-400">{t("settings.subtitle")}</p>
       </div>
 
       {feedback && <Alert variant={feedback.type} message={feedback.text} />}
       {!canUpdate && (
         <Alert
           variant="error"
-          message="Read-only mode: your current role does not have policy:update permission."
+          message="Read-only mode: only Admins and Owners can update company policies."
         />
       )}
 
@@ -118,19 +119,19 @@ export function PolicySettingsPage() {
         <form onSubmit={form.handleSubmit((v) => mutation.mutate(v))} className="space-y-4">
           <div>
             <label className="mb-1 block text-xs font-medium text-slate-300">
-              AI Autonomy Mode
+              {t("dashboard.autonomyMode")}
             </label>
             <Select
               aria-label="Autonomy mode"
               disabled={!canUpdate}
               {...form.register("autonomy_mode")}
             >
-              <option value="COPILOT">COPILOT (AI proposes, human sends)</option>
+              <option value="COPILOT">{labelEnum(t, "autonomy", "COPILOT")} — AI suggests, team sends</option>
               <option value="SUPERVISED_AUTONOMY">
-                SUPERVISED_AUTONOMY (Low-risk auto, negotiations require approval)
+                {labelEnum(t, "autonomy", "SUPERVISED_AUTONOMY")} — Routine replies auto, deals require approval
               </option>
               <option value="CONTROLLED_AUTONOMY">
-                CONTROLLED_AUTONOMY (Within strict policy bounds)
+                {labelEnum(t, "autonomy", "CONTROLLED_AUTONOMY")} — Auto within strict company limits
               </option>
             </Select>
           </div>

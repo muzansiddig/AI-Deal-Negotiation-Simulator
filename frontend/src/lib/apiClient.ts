@@ -33,6 +33,7 @@ export async function apiRequest<T>(
 
   const res = await fetch(`${API_BASE}/api/v1${path}`, {
     ...options,
+    credentials: "include",
     headers,
   });
 
@@ -42,10 +43,21 @@ export async function apiRequest<T>(
       clearSession();
     }
     const errObj = data?.error;
-    const message =
-      errObj?.message ||
-      (Array.isArray(data?.detail) ? data.detail.map((d: { msg?: string }) => d.msg).join(", ") : data?.detail) ||
-      `HTTP ${res.status}`;
+    let message: string;
+    if (res.status >= 500) {
+      message = "Something went wrong on our side. Please try again shortly.";
+    } else if (errObj?.message) {
+      message = errObj.message;
+    } else if (Array.isArray(data?.detail)) {
+      message = data.detail
+        .map((d: { msg?: string }) => (d.msg || "").replace(/^Value error,\s*/i, ""))
+        .filter(Boolean)
+        .join(". ");
+    } else if (typeof data?.detail === "string") {
+      message = data.detail;
+    } else {
+      message = "Unable to complete this request. Please check your inputs and try again.";
+    }
     throw new ApiError(message, res.status, errObj?.code || "HTTP_ERROR", errObj?.request_id);
   }
 

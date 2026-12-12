@@ -1,11 +1,14 @@
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useTranslation } from "react-i18next";
 import { apiRequest } from "@/lib/apiClient";
 import { useAuthStore } from "@/lib/authStore";
+import { labelEnum } from "@/lib/labels";
 import type { DataProvenance, PaginatedCustomers } from "@/lib/types";
 import { Alert, Badge, Button, Card, Input, Select } from "@/components/ui";
 
 export function CustomersPage() {
+  const { t } = useTranslation();
   const queryClient = useQueryClient();
   const orgId = useAuthStore((s) => s.activeOrganizationId);
   const [search, setSearch] = useState("");
@@ -156,7 +159,7 @@ export function CustomersPage() {
                             : "default"
                       }
                     >
-                      {entry.provenance}
+                      {labelEnum(t, "provenance", entry.provenance)}
                       {typeof entry.confidence === "number" && Number.isFinite(entry.confidence)
                         ? ` (${Math.round(entry.confidence * 100)}%)`
                         : ""}
