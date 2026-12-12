@@ -1,4 +1,4 @@
-from fastapi import APIRouter, Depends, Request, status
+from fastapi import APIRouter, Depends, Request, Response, status
 from sqlalchemy.orm import Session
 
 from app.api.v1.deps import get_current_user
@@ -12,11 +12,38 @@ from app.api.v1.schemas import (
     UserSummary,
 )
 from app.application import auth_service
+from app.core.config import get_settings
+from app.core.errors import UnauthorizedError
 from app.core.rbac import Role
 from app.infrastructure.db.models import User
 from app.infrastructure.db.session import get_db
 
 router = APIRouter(prefix="/auth", tags=["auth"])
+REFRESH_COOKIE_NAME = "nexa_refresh_token"
+
+
+def _set_refresh_cookie(response: Response, refresh_token: str) -> None:
+    settings = get_settings()
+    response.set_cookie(
+        key=REFRESH_COOKIE_NAME,
+        value=refresh_token,
+        httponly=True,
+        secure=settings.is_hosted_production,
+        samesite="lax",
+        max_age=settings.refresh_token_ttl_days * 86400,
+        path="/api/v1/auth",
+    )
+
+
+def _clear_refresh_cookie(response: Response) -> None:
+    settings = get_settings()
+    response.delete_cookie(
+        key=REFRESH_COOKIE_NAME,
+        httponly=True,
+        secure=settings.is_hosted_production,
+        samesite="lax",
+        path="/api/v1/auth",
+    )
 
 
 def _org_summary(org, membership) -> OrganizationSummary:
@@ -32,7 +59,12 @@ def _org_summary(org, membership) -> OrganizationSummary:
 
 
 @router.post("/register", response_model=AuthResponse, status_code=status.HTTP_201_CREATED)
-def register(payload: RegisterRequest, request: Request, db: Session = Depends(get_db)) -> AuthResponse:
+def register(
+    payload: RegisterRequest,
+    request: Request,
+    response: Response,
+    db: Session = Depends(get_db),
+) -> AuthResponse:
     ip = request.client.host if request.client else None
     user, org, membership, access_token, refresh_token = auth_service.register_company_and_owner(
         db,
@@ -42,6 +74,7 @@ def register(payload: RegisterRequest, request: Request, db: Session = Depends(g
         organization_name=payload.organization_name,
         ip_address=ip,
     )
+    _set_refresh_cookie(response, refresh_token)
     return AuthResponse(
         user=UserSummary.model_validate(user),
         organizations=[_org_summary(org, membership)],
@@ -52,11 +85,17 @@ def register(payload: RegisterRequest, request: Request, db: Session = Depends(g
 
 
 @router.post("/login", response_model=AuthResponse)
-def login(payload: LoginRequest, request: Request, db: Session = Depends(get_db)) -> AuthResponse:
+def login(
+    payload: LoginRequest,
+    request: Request,
+    response: Response,
+    db: Session = Depends(get_db),
+) -> AuthResponse:
     ip = request.client.host if request.client else None
     user, memberships, access_token, refresh_token = auth_service.authenticate_user(
         db, email=payload.email, password=payload.password, ip_address=ip
     )
+    _set_refresh_cookie(response, refresh_token)
     orgs = [_org_summary(o, m) for o, m in memberships]
     return AuthResponse(
         user=UserSummary.model_validate(user),
@@ -68,26 +107,39 @@ def login(payload: LoginRequest, request: Request, db: Session = Depends(get_db)
 
 
 @router.post("/refresh", response_model=TokenPairResponse)
-def refresh(payload: RefreshRequest, request: Request, db: Session = Depends(get_db)) -> TokenPairResponse:
+def refresh(
+    request: Request,
+    response: Response,
+    payload: RefreshRequest | None = None,
+    db: Session = Depends(get_db),
+) -> TokenPairResponse:
     ip = request.client.host if request.client else None
+    raw_token = (payload.refresh_token if payload else None) or request.cookies.get(REFRESH_COOKIE_NAME)
+    if not raw_token:
+        raise UnauthorizedError("Missing refresh token.")
     access_token, refresh_token = auth_service.refresh_access_token(
-        db, refresh_token=payload.refresh_token, ip_address=ip
+        db, refresh_token=raw_token, ip_address=ip
     )
+    _set_refresh_cookie(response, refresh_token)
     return TokenPairResponse(access_token=access_token, refresh_token=refresh_token)
 
 
 @router.post("/logout", response_model=dict)
 def logout(
+    request: Request,
+    response: Response,
     payload: RefreshRequest | None = None,
     auth_info: tuple[User, object] = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> dict:
     user, _ = auth_info
+    raw_token = (payload.refresh_token if payload else None) or request.cookies.get(REFRESH_COOKIE_NAME)
     revoked = auth_service.revoke_refresh_token(
         db,
         user_id=user.id,
-        refresh_token=payload.refresh_token if payload else None,
+        refresh_token=raw_token,
     )
+    _clear_refresh_cookie(response)
     return {"status": "logged_out", "revoked_sessions": revoked}
 
 

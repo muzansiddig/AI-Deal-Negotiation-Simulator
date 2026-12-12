@@ -1,4 +1,4 @@
-from dataclasses import asdict
+from dataclasses import asdict, replace
 from datetime import datetime, timezone
 from decimal import Decimal
 from typing import Any
@@ -209,12 +209,24 @@ def get_negotiation_workspace(
     issues = [issue_row_to_spec(i) for i in session.deal.issues]
     max_disc, approval_disc = _get_policy_bounds(db, organization_id)
 
-    # Honest ZOPA: calculated ONLY in SIMULATION mode from known sim config; INSUFFICIENT_DATA in LIVE mode
-    if session.mode == NegotiationMode.SIMULATION.value and session.opponent_sim_config_json:
+    # Honest & Spoiler-Free ZOPA:
+    # - In LIVE mode: counterparty bounds are unknown -> INSUFFICIENT_DATA.
+    # - In SIMULATION mode: HIDE the opponent's secret reservation bounds while the session is active
+    #   so trainees never see the answer key; reveal them ONLY after the session concludes (debrief).
+    is_terminal = NegotiationState(session.state) in TERMINAL_STATES
+    if session.mode == NegotiationMode.SIMULATION.value and is_terminal and session.opponent_sim_config_json:
         opp_cfg = OpponentConfig(**{k: v for k, v in session.opponent_sim_config_json.items() if k in OpponentConfig.__dataclass_fields__})
         opp_issues = build_opponent_issue_specs(issues, opp_cfg)
         cp_bounds = {oi.issue_key: oi.reservation_value for oi in opp_issues}
         zopa = compute_zopa(issues, counterparty_reservation_bounds=cp_bounds, source_basis="KNOWN_SIMULATION")
+    elif session.mode == NegotiationMode.SIMULATION.value and not is_terminal:
+        zopa = replace(
+            compute_zopa(issues, counterparty_reservation_bounds=None),
+            explanation=(
+                "Counterparty reservation limits are hidden during active practice and will be "
+                "revealed in the post-session debrief once the negotiation concludes."
+            ),
+        )
     else:
         zopa = compute_zopa(issues, counterparty_reservation_bounds=None)
 

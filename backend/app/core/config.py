@@ -1,4 +1,5 @@
 from functools import lru_cache
+import os
 from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
@@ -47,6 +48,22 @@ class Settings(BaseSettings):
     worker_poll_interval_seconds: float = Field(default=2.0, alias="WORKER_POLL_INTERVAL_SECONDS")
     otel_exporter_otlp_endpoint: str = Field(default="", alias="OTEL_EXPORTER_OTLP_ENDPOINT")
     otel_service_name: str = Field(default="nexanegotiation-api", alias="OTEL_SERVICE_NAME")
+    metrics_auth_token: str = Field(default="", alias="METRICS_AUTH_TOKEN")
+    enable_api_docs: bool | None = Field(default=None, alias="ENABLE_API_DOCS")
+
+    @property
+    def is_hosted_production(self) -> bool:
+        return (
+            self.app_env.strip().lower() in ("production", "prod", "staging")
+            or os.environ.get("VERCEL") == "1"
+            or os.environ.get("VERCEL_ENV", "").lower() in ("production", "preview")
+        )
+
+    @property
+    def docs_enabled(self) -> bool:
+        if self.enable_api_docs is not None:
+            return self.enable_api_docs
+        return not self.is_hosted_production
 
     @property
     def cors_origin_list(self) -> list[str]:

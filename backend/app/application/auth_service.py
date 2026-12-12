@@ -71,7 +71,7 @@ def register_company_and_owner(
     normalized_email = email.strip().lower()
     existing = db.scalar(select(User).where(User.email == normalized_email))
     if existing is not None:
-        raise ConflictError("An account with this email already exists.")
+        raise ConflictError("Unable to complete registration. Please verify your details or sign in.")
 
     user = User(
         email=normalized_email,
@@ -109,7 +109,7 @@ def register_company_and_owner(
         resource_type="organization",
         resource_id=str(org.id),
         ip_address=ip_address,
-        metadata={"owner_email": normalized_email, "plan_tier": org.plan_tier},
+        metadata={"plan_tier": org.plan_tier},
     )
 
     access_token = create_access_token(user.id, org.id)

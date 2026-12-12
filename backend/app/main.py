@@ -1,8 +1,9 @@
+import hmac
 import logging
 import time
 import uuid
 
-from fastapi import FastAPI, Request
+from fastapi import FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse, PlainTextResponse
 from sqlalchemy import text
@@ -32,8 +33,9 @@ rate_limiter = SlidingWindowRateLimiter(redis_url=settings.redis_url or None)
 app = FastAPI(
     title=settings.app_name,
     version="0.1.0",
-    openapi_url=f"{settings.api_v1_prefix}/openapi.json",
-    docs_url=f"{settings.api_v1_prefix}/docs",
+    openapi_url=f"{settings.api_v1_prefix}/openapi.json" if settings.docs_enabled else None,
+    docs_url=f"{settings.api_v1_prefix}/docs" if settings.docs_enabled else None,
+    redoc_url=None,
 )
 
 app.add_middleware(
@@ -147,7 +149,16 @@ def health_check() -> dict:
 
 
 @app.get("/metrics", tags=["observability"], include_in_schema=False)
-def prometheus_metrics() -> PlainTextResponse:
+def prometheus_metrics(request: Request) -> PlainTextResponse:
+    expected = settings.metrics_auth_token.strip()
+    if expected:
+        auth_header = request.headers.get("Authorization", "")
+        token = auth_header[7:].strip() if auth_header.lower().startswith("bearer ") else ""
+        if not token or not hmac.compare_digest(token, expected):
+            raise HTTPException(status_code=401, detail="Metrics authentication required.")
+    elif settings.is_hosted_production:
+        raise HTTPException(status_code=404, detail="Not Found")
+
     return PlainTextResponse(
         content=metrics_registry.render_prometheus_text(),
         media_type="text/plain; version=0.0.4; charset=utf-8",

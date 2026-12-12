@@ -127,7 +127,9 @@ def test_m3_multi_issue_deals_live_vs_simulation_concurrency_and_rls():
     sim_id = sim_res.json()["id"]
 
     sim_ws = client.get(f"/api/v1/negotiations/{sim_id}", headers=headers_a).json()
-    assert sim_ws["zopa"]["status"] == "CALCULATED"
+    # Opponent's secret reservation value MUST stay hidden during active simulation (no answer-key leak!)
+    assert sim_ws["zopa"]["status"] == "INSUFFICIENT_DATA"
+    assert sim_ws["zopa"]["zopa_exists"] is None
     assert len(sim_ws["strategies"]) == 5
 
     # Submit feasible offer in simulation -> opponent responds
@@ -143,6 +145,17 @@ def test_m3_multi_issue_deals_live_vs_simulation_concurrency_and_rls():
     )
     assert sim_offer.status_code == 201, sim_offer.text
     assert sim_offer.json()["opponent_round"] is not None
+
+    # Conclude simulation if still active, then verify ZOPA debrief IS revealed post-session
+    if sim_offer.json()["session"]["state"] not in ("ACCEPTED", "REJECTED", "DEADLOCK", "EXPIRED", "CANCELLED"):
+        client.post(
+            f"/api/v1/negotiations/{sim_id}/reject",
+            headers=headers_a,
+            json={"expected_version": sim_offer.json()["session"]["version"], "reason": "End practice"},
+        )
+    sim_ws_debrief = client.get(f"/api/v1/negotiations/{sim_id}", headers=headers_a).json()
+    assert sim_ws_debrief["zopa"]["status"] in ("CALCULATED", "NO_ZOPA")
+    assert sim_ws_debrief["zopa"]["source_basis"] == "KNOWN_SIMULATION"
 
     # Live deal status must still be ACTIVE even if simulation ends
     deal_check = client.get(f"/api/v1/deals/{deal_id}", headers=headers_a).json()

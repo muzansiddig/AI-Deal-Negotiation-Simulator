@@ -9,6 +9,23 @@ from app.infrastructure.db.session import get_db
 
 router = APIRouter(prefix="/audit", tags=["audit"])
 
+_SENSITIVE_METADATA_TOKENS = ("email", "password", "secret", "token", "credential", "authorization", "api_key")
+
+
+def _sanitize_audit_metadata(meta: dict | None) -> dict:
+    if not isinstance(meta, dict):
+        return {}
+    clean: dict = {}
+    for k, v in meta.items():
+        lower_k = str(k).lower()
+        if any(tok in lower_k for tok in _SENSITIVE_METADATA_TOKENS):
+            clean[k] = "[REDACTED]"
+        elif isinstance(v, dict):
+            clean[k] = _sanitize_audit_metadata(v)
+        else:
+            clean[k] = v
+    return clean
+
 
 @router.get("/logs", response_model=PaginatedAuditLogsResponse)
 def get_audit_logs(
@@ -39,8 +56,8 @@ def get_audit_logs(
                 resource_type=row.resource_type,
                 resource_id=row.resource_id,
                 request_id=row.request_id,
-                ip_address=row.ip_address,
-                metadata=row.metadata_json or {},
+                ip_address=None,
+                metadata=_sanitize_audit_metadata(row.metadata_json),
                 created_at=row.created_at,
             )
             for row in items

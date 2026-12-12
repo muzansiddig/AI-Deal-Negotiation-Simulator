@@ -312,12 +312,12 @@ class EmailChannelAdapter(ChannelAdapter):
                 mode="LIVE_API",
                 external_message_id=out_msg_id.lower(),
             )
-        except Exception as exc:
+        except Exception:
             return OutboundSendResult(
                 delivered=False,
                 mode="ERROR",
                 error_code="SMTP_DELIVERY_ERROR",
-                error_message=f"SMTP send failed: {exc}",
+                error_message="Unable to deliver email through the configured mail server. Please verify mail settings.",
             )
 
     def check_health(

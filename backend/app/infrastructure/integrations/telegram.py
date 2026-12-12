@@ -165,16 +165,22 @@ class TelegramChannelAdapter(ChannelAdapter):
                         delivered=False,
                         mode="ERROR",
                         error_code=str(body.get("error_code", "TELEGRAM_API_ERROR")),
-                        error_message=str(body.get("description", "Telegram API returned ok=false.")),
+                        error_message="Message delivery was rejected by Telegram. Please check channel settings.",
                     )
                 if response.status_code in (429, 500, 502, 503, 504) and attempt < self.max_retries:
                     time.sleep(0.1 * (attempt + 1))
                     continue
                 last_code = f"HTTP_{response.status_code}"
-                last_error = response.text[:300]
+                last_error = (
+                    "Telegram authentication failed. Please verify your bot token."
+                    if response.status_code in (401, 403)
+                    else "Telegram rate limit reached. Please retry shortly."
+                    if response.status_code == 429
+                    else "Telegram service is temporarily unavailable."
+                )
                 break
-            except httpx.HTTPError as exc:
-                last_error = str(exc)
+            except httpx.HTTPError:
+                last_error = "Unable to reach Telegram messaging service. Please retry shortly."
                 if attempt < self.max_retries:
                     time.sleep(0.1 * (attempt + 1))
                     continue

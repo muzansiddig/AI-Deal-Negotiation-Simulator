@@ -62,3 +62,31 @@ def test_def003_whitespace_only_required_strings_rejected():
     # Leading/trailing whitespace around valid text is cleanly normalized
     c = CustomerCreateRequest(display_name="  Al-Nukhba Industrial  ")
     assert c.display_name == "Al-Nukhba Industrial"
+
+
+def test_security_audit_hardening_controls(monkeypatch):
+    """Verify security audit fixes: metrics token auth, hosted docs off, audit redaction."""
+    from app.api.v1.audit import _sanitize_audit_metadata
+    from app.core.config import Settings
+
+    # 1. Hosted / production disables public OpenAPI docs by default
+    monkeypatch.setenv("VERCEL", "1")
+    prod_s = Settings(APP_ENV="development")
+    assert prod_s.is_hosted_production is True
+    assert prod_s.docs_enabled is False
+    monkeypatch.delenv("VERCEL", raising=False)
+
+    # 2. Audit metadata redacts PII/secret keys recursively
+    redacted = _sanitize_audit_metadata(
+        {
+            "owner_email": "ceo@company.com",
+            "api_key": "sk-secret",
+            "plan_tier": "FREE_TRIAL",
+            "nested": {"refresh_token": "abc", "status": "ok"},
+        }
+    )
+    assert redacted["owner_email"] == "[REDACTED]"
+    assert redacted["api_key"] == "[REDACTED]"
+    assert redacted["plan_tier"] == "FREE_TRIAL"
+    assert redacted["nested"]["refresh_token"] == "[REDACTED]"
+    assert redacted["nested"]["status"] == "ok"

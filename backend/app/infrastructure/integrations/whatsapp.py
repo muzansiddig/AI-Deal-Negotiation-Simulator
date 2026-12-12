@@ -262,10 +262,16 @@ class WhatsAppChannelAdapter(ChannelAdapter):
                     time.sleep(compute_backoff_seconds(attempt, policy=self._retry_policy))
                     continue
                 last_code = f"HTTP_{response.status_code}"
-                last_error = response.text[:300]
+                last_error = (
+                    "WhatsApp authentication failed. Please verify your business access token."
+                    if response.status_code in (401, 403)
+                    else "WhatsApp rate limit reached. Please retry shortly."
+                    if response.status_code == 429
+                    else "WhatsApp messaging service is temporarily unavailable."
+                )
                 break
-            except httpx.HTTPError as exc:
-                last_error = str(exc)
+            except httpx.HTTPError:
+                last_error = "Unable to reach WhatsApp messaging service. Please retry shortly."
                 if attempt <= self.max_retries:
                     time.sleep(compute_backoff_seconds(attempt, policy=self._retry_policy))
                     continue
@@ -318,11 +324,15 @@ class WhatsAppChannelAdapter(ChannelAdapter):
             return HealthCheckResult(
                 healthy=False,
                 mode="ERROR",
-                detail=f"WhatsApp Graph API probe HTTP {response.status_code}: {response.text[:200]}",
+                detail=(
+                    "WhatsApp authentication failed. Please verify your credentials."
+                    if response.status_code in (401, 403)
+                    else "WhatsApp service check failed. Please retry shortly."
+                ),
             )
-        except httpx.HTTPError as exc:
+        except httpx.HTTPError:
             return HealthCheckResult(
                 healthy=False,
                 mode="ERROR",
-                detail=f"WhatsApp Graph API network error: {exc}",
+                detail="Unable to reach WhatsApp service. Please check connectivity.",
             )
