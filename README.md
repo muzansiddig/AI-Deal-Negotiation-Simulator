@@ -5,17 +5,23 @@
 [![TypeScript](https://img.shields.io/badge/TypeScript-5.7-3178C6.svg)](https://www.typescriptlang.org/)
 [![PostgreSQL 16 RLS](https://img.shields.io/badge/PostgreSQL-16%20RLS-336791.svg)](https://www.postgresql.org/)
 
-**NexaNegotiation** is a multi-tenant B2B procurement-negotiation assistant built for procurement managers and commercial buying teams who manage supplier offers across Arabic and English communication channels. It replaces error-prone spreadsheets and ad-hoc chat threads by reading supplier offers, calculating negotiation boundaries and counteroffers in deterministic fixed-point `Decimal` code, proposing grounded replies, and enforcing company pricing, discount, and human-approval policies **in backend code—never by trusting an LLM**. Measured baseline guarantees: **0** hard-constraint bypasses across adversarial suites, **100%** fail-closed tenant isolation across all 22 PostgreSQL 16 Row-Level Security tables, and **1.25s** verified backup/restore RTO.
+**NexaNegotiation** is a multi-tenant B2B procurement-negotiation assistant built for procurement managers and commercial buying teams who manage supplier offers across Arabic and English communication channels. It replaces error-prone spreadsheets and ad-hoc chat threads by reading supplier offers (Email, WhatsApp, Telegram, and PDF/XLSX/DOCX attachments), calculating negotiation boundaries and counteroffers in deterministic fixed-point `Decimal` code, proposing grounded replies, and enforcing company pricing, discount, and human-approval policies **in backend code—never by trusting an LLM**. Measured baseline guarantees: **0** hard-constraint bypasses across adversarial suites, **100%** fail-closed tenant isolation across all 23 PostgreSQL 16 Row-Level Security tables, **1.25s** verified backup/restore RTO, and **0** critical WCAG/axe violations across audited Arabic RTL routes.
 
-> **Current Status:** Core Multi-Tenant Platform, Deterministic Multi-Issue Negotiation Engine, AI Governance & Approval Center, Telegram Integration, Persisted Analytics, and Security Hardening are **Implemented & Verified** (57/57 backend tests on live PostgreSQL 16 + 5/5 frontend tests). See [docs/IMPLEMENTATION_STATUS.md](docs/IMPLEMENTATION_STATUS.md) and [engineering-reports/FINAL_PRODUCTION_READINESS_REPORT.md](engineering-reports/FINAL_PRODUCTION_READINESS_REPORT.md) for exact verified capabilities and open release gates.
+> **Current Status:** Phases 0–4 are **Implemented & Verified** (**77/77** backend tests on live PostgreSQL 16 + Redis 7, **5/5** Vitest unit tests, **2/2** live Playwright E2E + `@axe-core/playwright` RTL journeys, 5/5 Docker Compose services healthy). See [docs/DEMO.md](docs/DEMO.md), [docs/IMPLEMENTATION_STATUS.md](docs/IMPLEMENTATION_STATUS.md), and [engineering-reports/FINAL_PRODUCTION_READINESS_REPORT.md](engineering-reports/FINAL_PRODUCTION_READINESS_REPORT.md) for exact verified capabilities and open release gates.
 
 ---
 
-## Visual Walkthrough *(Demo Media — Populated in Phase 4)*
+## Visual Walkthrough & 90-Second Demo
 
-| Unified Inbox & Arabic RTL | Negotiation Workspace (Pareto, ZOPA & Concession Timeline) |
+See [docs/DEMO.md](docs/DEMO.md) for the complete 90-second live Arabic procurement walkthrough (`python backend/scripts/seed_arabic_demo.py`).
+
+| Arabic RTL Negotiation Workspace (Pareto, Concession Timeline, Utility Curves, ZOPA/BATNA) | Persisted Analytics & Governance KPIs (Arabic RTL) |
 |---|---|
-| `<!-- TODO(Phase 4): docs/assets/demo-inbox-rtl.gif -->` | `<!-- TODO(Phase 4): docs/assets/demo-negotiation-workspace.png -->` |
+| ![Arabic RTL Negotiation Workspace](docs/assets/rtl-negotiation-workspace.png) | ![Arabic RTL Persisted Analytics](docs/assets/rtl-analytics.png) |
+
+| Threaded Arabic Email Inbox & Blocked Injection |
+|---|
+| ![Arabic RTL Unified Inbox](docs/assets/rtl-inbox.png) |
 
 ---
 
@@ -27,9 +33,9 @@
 - **Prompt-Injection Defense (Arabic + English):** Untrusted supplier messages and KB snippets are sanitized and isolated; injection attempts escalate directly to human review and are logged in `ai_usage_logs`.
 
 ## Stack
-- **Backend:** Python 3.12+, FastAPI, SQLAlchemy 2.x, Alembic (`0001`–`0007`), Pydantic v2, Argon2id, PyJWT (with DB-backed refresh-token revocation), Fernet encryption, PostgreSQL 16
-- **Frontend:** React 18, TypeScript, Vite, Tailwind CSS, TanStack Query, Zustand, React Hook Form, Zod v4, Vitest
-- **Infrastructure & CI:** Docker Compose, GitHub Actions CI
+- **Backend:** Python 3.12+, FastAPI, SQLAlchemy 2.x, Alembic (`0001`–`0008`), Pydantic v2, Argon2id, PyJWT (with DB-backed refresh-token revocation), Fernet encryption, `pypdf`/`openpyxl`, PostgreSQL 16 (23 `FORCE RLS` tables), Redis 7
+- **Frontend:** React 18, TypeScript, Vite, Tailwind CSS (logical RTL), `react-i18next` (EN/AR), Recharts, TanStack Query, Zustand, React Hook Form, Zod v4, Vitest, Playwright + `@axe-core/playwright`
+- **Infrastructure & CI:** Docker Compose (5 services: `postgres`, `redis`, `backend`, `worker`, `frontend`), GitHub Actions CI
 
 ---
 

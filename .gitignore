@@ -11,6 +11,8 @@ backend/*.egg-info/
 htmlcov/
 frontend/node_modules/
 frontend/dist/
+frontend/test-results/
+frontend/playwright-report/
 legacy-prototype/data/negotiator.db*
 legacy-prototype/data/config.json
 legacy-prototype/data/results/
