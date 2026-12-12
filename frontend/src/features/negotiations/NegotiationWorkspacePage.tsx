@@ -1,14 +1,17 @@
 import { useEffect, useState } from "react";
 import { useParams } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useTranslation } from "react-i18next";
 import { apiRequest } from "@/lib/apiClient";
 import { useAuthStore } from "@/lib/authStore";
 import type { NegotiationWorkspaceData } from "@/lib/types";
 import { Alert, Badge, Button, Card, Input, Select } from "@/components/ui";
+import { NegotiationCharts } from "./NegotiationCharts";
 
 export function NegotiationWorkspacePage() {
   const { sessionId } = useParams<{ sessionId: string }>();
   const queryClient = useQueryClient();
+  const { t } = useTranslation();
   const orgId = useAuthStore((s) => s.activeOrganizationId);
 
   const [termsDraft, setTermsDraft] = useState<Record<string, string>>({});
@@ -122,7 +125,7 @@ export function NegotiationWorkspacePage() {
       {/* Honest ZOPA Card */}
       <Card>
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <h2 className="text-sm font-semibold text-white">ZOPA &amp; Feasibility Status</h2>
+          <h2 className="text-sm font-semibold text-white">{t("negotiation.zopaTitle")}</h2>
           <Badge
             variant={
               zopa.status === "CALCULATED"
@@ -138,6 +141,16 @@ export function NegotiationWorkspacePage() {
         <p className="mt-2 text-xs text-slate-300">{zopa.explanation}</p>
       </Card>
 
+      {/* Recharts Negotiation Visuals (Pareto Frontier, Concession Timeline, Issue Utility Curve, ZOPA/BATNA Band) */}
+      <NegotiationCharts
+        issues={deal.issues}
+        rounds={rounds}
+        strategies={strategies}
+        zopa={zopa}
+        batnaUtility={Number(session.batna_utility)}
+        currency={deal.currency}
+      />
+
       <div className="grid gap-6 lg:grid-cols-[1.1fr_0.9fr]">
         {/* Offer Composer & Timeline */}
         <div className="space-y-5">
@@ -147,6 +160,7 @@ export function NegotiationWorkspacePage() {
                 <h2 className="text-sm font-semibold text-white">Submit Multi-Issue Offer</h2>
                 {session.mode === "LIVE" && (
                   <Select
+                    aria-label="Offer actor"
                     className="w-44"
                     value={actor}
                     onChange={(e) => setActor(e.target.value as "OUR_TEAM" | "COUNTERPARTY")}
@@ -162,11 +176,13 @@ export function NegotiationWorkspacePage() {
                   const scores = (iss.curve_params?.scores || {}) as Record<string, number>;
                   return (
                     <div key={iss.id}>
-                      <label className="mb-1 block text-xs text-slate-300">
+                      <label htmlFor={`issue-${iss.issue_key}`} className="mb-1 block text-xs text-slate-300">
                         {iss.label} (w={Number(iss.weight).toFixed(2)})
                       </label>
                       {iss.issue_type === "CATEGORICAL" ? (
                         <Select
+                          id={`issue-${iss.issue_key}`}
+                          aria-label={iss.label}
                           value={termsDraft[iss.issue_key] || ""}
                           onChange={(e) =>
                             setTermsDraft((prev) => ({ ...prev, [iss.issue_key]: e.target.value }))
@@ -180,6 +196,7 @@ export function NegotiationWorkspacePage() {
                         </Select>
                       ) : (
                         <Input
+                          id={`issue-${iss.issue_key}`}
                           type="number"
                           value={termsDraft[iss.issue_key] || ""}
                           onChange={(e) =>
