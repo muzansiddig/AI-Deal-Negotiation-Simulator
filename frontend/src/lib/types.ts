@@ -493,6 +493,8 @@ export interface AnalyticsOverview {
     evaluations_count: number;
     avg_final_utility: number | null;
     avg_constraint_compliance_rate: number | null;
+    avg_savings_pct_vs_opening: number | null;
+    avg_cycle_time_minutes: number | null;
   };
   ai_and_governance: {
     total_ai_calls: number;
@@ -504,6 +506,8 @@ export interface AnalyticsOverview {
     validation_failures: number;
     approvals_by_status: Record<string, number>;
     approval_rate: number | null;
+    ai_suggestion_acceptance_rate: number | null;
+    human_review_rate: number | null;
   };
   channels: Array<{ provider: string; status: string; count: number }>;
 }

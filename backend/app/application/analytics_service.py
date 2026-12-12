@@ -122,7 +122,7 @@ def get_analytics_overview(
         or 0
     )
 
-    # Aggregate deterministic evaluation metrics from persisted evaluations only
+    # Aggregate deterministic evaluation metrics, savings % vs opening, & cycle time from persisted rows only
     evaluations = list(
         db.scalars(
             select(NegotiationEvaluation).where(
@@ -148,6 +148,71 @@ def get_analytics_overview(
             avg_final_utility = round(sum(utilities) / len(utilities), 4)
         if compliance:
             avg_constraint_compliance = round(sum(compliance) / len(compliance), 4)
+
+    # Real persisted Savings % vs Opening Price (LIVE sessions with >= 2 priced rounds) & Cycle Time
+    window_sessions = list(
+        db.scalars(
+            select(NegotiationSession).where(
+                NegotiationSession.organization_id == organization_id,
+                NegotiationSession.created_at >= since,
+            )
+        ).all()
+    )
+    cycle_minutes: list[float] = []
+    savings_pcts: list[float] = []
+    if window_sessions:
+        deal_roles = {
+            row[0]: row[1]
+            for row in db.execute(
+                select(Deal.id, Deal.our_role).where(Deal.organization_id == organization_id)
+            ).all()
+        }
+        session_ids = [s.id for s in window_sessions]
+        rounds_by_session: dict[UUID, list[NegotiationRound]] = {}
+        all_rounds = list(
+            db.scalars(
+                select(NegotiationRound)
+                .where(
+                    NegotiationRound.organization_id == organization_id,
+                    NegotiationRound.session_id.in_(session_ids),
+                )
+                .order_by(NegotiationRound.round_number.asc())
+            ).all()
+        )
+        for rnd in all_rounds:
+            rounds_by_session.setdefault(rnd.session_id, []).append(rnd)
+
+        def _extract_numeric_price(terms: dict[str, Any] | None) -> float | None:
+            if not isinstance(terms, dict):
+                return None
+            for key in ("unit_price", "price", "total_price"):
+                raw = terms.get(key)
+                if raw is None or isinstance(raw, bool):
+                    continue
+                try:
+                    val = float(raw)
+                    if val > 0:
+                        return val
+                except (TypeError, ValueError):
+                    continue
+            return None
+
+        for sess in window_sessions:
+            if sess.closed_at is not None and sess.created_at is not None:
+                delta_min = max(0.0, (sess.closed_at - sess.created_at).total_seconds() / 60.0)
+                cycle_minutes.append(delta_min)
+
+            if sess.mode == "LIVE":
+                s_rounds = rounds_by_session.get(sess.id, [])
+                priced = [p for r in s_rounds if (p := _extract_numeric_price(r.terms_json)) is not None]
+                if len(priced) >= 2 and priced[0] > 0:
+                    opening_p, latest_p = priced[0], priced[-1]
+                    role = deal_roles.get(sess.deal_id, "BUYER")
+                    pct = ((opening_p - latest_p) / opening_p * 100.0) if role == "BUYER" else ((latest_p - opening_p) / opening_p * 100.0)
+                    savings_pcts.append(pct)
+
+    avg_savings_pct_vs_opening = round(sum(savings_pcts) / len(savings_pcts), 2) if savings_pcts else None
+    avg_cycle_time_minutes = round(sum(cycle_minutes) / len(cycle_minutes), 2) if cycle_minutes else None
 
     # 4. AI Telemetry & Human Approval Center Metrics
     ai_agg = db.execute(
@@ -191,6 +256,51 @@ def get_analytics_overview(
     decided_cnt = approved_cnt + rejected_cnt
     approval_rate = round(approved_cnt / decided_cnt, 4) if decided_cnt > 0 else None
 
+    # AI-suggestion acceptance rate (SEND_AI_REPLY approvals decided) & human-review rate
+    ai_reply_approval_rows = db.execute(
+        select(ApprovalRequest.status, func.count(ApprovalRequest.id))
+        .where(
+            ApprovalRequest.organization_id == organization_id,
+            ApprovalRequest.created_at >= since,
+            ApprovalRequest.action_type == "SEND_AI_REPLY",
+        )
+        .group_by(ApprovalRequest.status)
+    ).all()
+    ai_reply_map = {row[0]: int(row[1]) for row in ai_reply_approval_rows}
+    ai_reply_approved = ai_reply_map.get("APPROVED", 0)
+    ai_reply_decided = ai_reply_approved + ai_reply_map.get("REJECTED", 0)
+    ai_suggestion_acceptance_rate = (
+        round(ai_reply_approved / ai_reply_decided, 4) if ai_reply_decided > 0 else None
+    )
+
+    total_ai_calls = int(ai_agg[0] or 0)
+    ai_requested_approvals = int(
+        db.scalar(
+            select(func.count(ApprovalRequest.id)).where(
+                ApprovalRequest.organization_id == organization_id,
+                ApprovalRequest.created_at >= since,
+                ApprovalRequest.requested_by_type == "AI_AGENT",
+            )
+        )
+        or 0
+    )
+    flagged_extractions = int(
+        db.scalar(
+            select(func.count(AiUsageLog.id)).where(
+                AiUsageLog.organization_id == organization_id,
+                AiUsageLog.created_at >= since,
+                AiUsageLog.operation.in_(["commercial_offer_extraction", "attachment_offer_extraction"]),
+                (AiUsageLog.injection_detected.is_(True) | AiUsageLog.validation_failed.is_(True)),
+            )
+        )
+        or 0
+    )
+    human_review_rate = (
+        round(min(1.0, (ai_requested_approvals + flagged_extractions) / total_ai_calls), 4)
+        if total_ai_calls > 0
+        else None
+    )
+
     # 5. Connected Channels Summary
     channel_rows = db.execute(
         select(ConnectedAccount.provider, ConnectedAccount.status, func.count(ConnectedAccount.id))
@@ -230,9 +340,11 @@ def get_analytics_overview(
             "evaluations_count": len(evaluations),
             "avg_final_utility": avg_final_utility,
             "avg_constraint_compliance_rate": avg_constraint_compliance,
+            "avg_savings_pct_vs_opening": avg_savings_pct_vs_opening,
+            "avg_cycle_time_minutes": avg_cycle_time_minutes,
         },
         "ai_and_governance": {
-            "total_ai_calls": int(ai_agg[0] or 0),
+            "total_ai_calls": total_ai_calls,
             "total_input_tokens": int(ai_agg[1] or 0),
             "total_output_tokens": int(ai_agg[2] or 0),
             "total_estimated_cost_usd": float(ai_agg[3] or 0),
@@ -241,6 +353,8 @@ def get_analytics_overview(
             "validation_failures": validation_failures,
             "approvals_by_status": approvals_by_status,
             "approval_rate": approval_rate,
+            "ai_suggestion_acceptance_rate": ai_suggestion_acceptance_rate,
+            "human_review_rate": human_review_rate,
         },
         "channels": channels_summary,
     }
