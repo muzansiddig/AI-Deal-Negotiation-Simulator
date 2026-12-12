@@ -7,7 +7,7 @@
 
 **NexaNegotiation** is a multi-tenant B2B procurement-negotiation assistant built for procurement managers and commercial buying teams who manage supplier offers across Arabic and English communication channels. It replaces error-prone spreadsheets and ad-hoc chat threads by reading supplier offers (Email, WhatsApp, Telegram, and PDF/XLSX/DOCX attachments), calculating negotiation boundaries and counteroffers in deterministic fixed-point `Decimal` code, proposing grounded replies, and enforcing company pricing, discount, and human-approval policies **in backend code—never by trusting an LLM**. Measured baseline guarantees: **0** hard-constraint bypasses across adversarial suites, **100%** fail-closed tenant isolation across all 23 PostgreSQL 16 Row-Level Security tables, **1.25s** verified backup/restore RTO, and **0** critical WCAG/axe violations across audited Arabic RTL routes.
 
-> **Current Status:** Phases 0–4 are **Implemented & Verified** (**77/77** backend tests on live PostgreSQL 16 + Redis 7, **5/5** Vitest unit tests, **2/2** live Playwright E2E + `@axe-core/playwright` RTL journeys, 5/5 Docker Compose services healthy). See [docs/DEMO.md](docs/DEMO.md), [docs/IMPLEMENTATION_STATUS.md](docs/IMPLEMENTATION_STATUS.md), and [engineering-reports/FINAL_PRODUCTION_READINESS_REPORT.md](engineering-reports/FINAL_PRODUCTION_READINESS_REPORT.md) for exact verified capabilities and open release gates.
+> **Current Status:** Phases 0–5 are **Implemented & Verified** (**83/83** backend tests on live PostgreSQL 16 + Redis 7 with **94.08%** core/domain coverage, **5/5** Vitest unit tests, **2/2** live Playwright E2E + `@axe-core/playwright` RTL journeys, 5/5 Docker Compose services healthy). See [docs/DEMO.md](docs/DEMO.md), [docs/IMPLEMENTATION_STATUS.md](docs/IMPLEMENTATION_STATUS.md), and [engineering-reports/FINAL_PRODUCTION_READINESS_REPORT.md](engineering-reports/FINAL_PRODUCTION_READINESS_REPORT.md) for exact verified capabilities and open release gates.
 
 ---
 
@@ -28,14 +28,15 @@ See [docs/DEMO.md](docs/DEMO.md) for the complete 90-second live Arabic procurem
 ## Core Architecture & Guardrails
 
 - **The LLM Only Proposes; Deterministic Code Validates and Decides:** All prices, totals, taxes, discounts, multi-issue utilities, BATNA/ZOPA bounds, and state transitions run in pure fixed-point `Decimal` Python (`backend/app/domain/negotiation/`).
-- **Strict Multi-Tenancy (Fail-Closed PostgreSQL 16 RLS):** Runtime queries execute under non-superuser `nexa_app` (`NOBYPASSRLS`) with `FORCE ROW LEVEL SECURITY` on all 22 tenant tables; migrations run separately under `nexa_admin`.
+- **Strict Multi-Tenancy (Fail-Closed PostgreSQL 16 RLS):** Runtime queries execute under non-superuser `nexa_app` (`NOBYPASSRLS`) with `FORCE ROW LEVEL SECURITY` on all 23 tenant tables; migrations run separately under `nexa_admin`.
 - **Policy-Enforced Human Approvals:** `COPILOT`, `SUPERVISED_AUTONOMY`, and `CONTROLLED_AUTONOMY` modes are enforced server-side with SHA-256 content-hash binding, `SELECT ... FOR UPDATE` row locking, and restricted-commitment re-validation.
 - **Prompt-Injection Defense (Arabic + English):** Untrusted supplier messages and KB snippets are sanitized and isolated; injection attempts escalate directly to human review and are logged in `ai_usage_logs`.
+- **Read-Only MCP & Simulation Hardening:** Exposes tenant-authenticated read-only MCP JSON-RPC tools (`evaluate_offer`, `compute_zopa`, `list_strategies`) under RBAC + RLS, `SIMULATION`-only persona opponents (`EASY`/`MEDIUM`/`HARD`) with post-session scorecards strictly segregated from `LIVE` deals, and OpenTelemetry spans + Prometheus `/metrics`.
 
 ## Stack
-- **Backend:** Python 3.12+, FastAPI, SQLAlchemy 2.x, Alembic (`0001`–`0008`), Pydantic v2, Argon2id, PyJWT (with DB-backed refresh-token revocation), Fernet encryption, `pypdf`/`openpyxl`, PostgreSQL 16 (23 `FORCE RLS` tables), Redis 7
+- **Backend:** Python 3.12+, FastAPI, SQLAlchemy 2.x, Alembic (`0001`–`0008`), Pydantic v2, Argon2id, PyJWT (with DB-backed refresh-token revocation), Fernet encryption, `pypdf`/`openpyxl`, OpenTelemetry API + Prometheus `/metrics`, PostgreSQL 16 (23 `FORCE RLS` tables), Redis 7
 - **Frontend:** React 18, TypeScript, Vite, Tailwind CSS (logical RTL), `react-i18next` (EN/AR), Recharts, TanStack Query, Zustand, React Hook Form, Zod v4, Vitest, Playwright + `@axe-core/playwright`
-- **Infrastructure & CI:** Docker Compose (5 services: `postgres`, `redis`, `backend`, `worker`, `frontend`), GitHub Actions CI
+- **Infrastructure & CI:** Docker Compose (5 services: `postgres`, `redis`, `backend`, `worker`, `frontend`), GitHub Actions CI (backend, frontend, Playwright/axe-core, Docker builds, Gitleaks, `pip-audit`, Semgrep, Trivy)
 
 ---
 
@@ -48,6 +49,8 @@ docker compose up -d --build
 
 - **Frontend App:** `http://localhost:5173`
 - **Backend Health:** `http://localhost:8001/api/v1/health`
+- **Prometheus Metrics:** `http://localhost:8001/metrics`
+- **Read-Only MCP Endpoint:** `POST http://localhost:8001/api/v1/mcp` (requires JWT + `X-Organization-Id`)
 - **OpenAPI / Swagger:** `http://localhost:8001/api/v1/docs`
 
 ### Running Tests Locally
