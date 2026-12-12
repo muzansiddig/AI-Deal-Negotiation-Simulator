@@ -13,6 +13,7 @@ from app.core.errors import NotFoundError
 from app.domain.conversations.state_machine import ConversationStatus
 from app.domain.policies.approval_integrity import compute_payload_sha256
 from app.domain.policies.autonomy import evaluate_autonomy_decision
+from app.infrastructure.ai.attachments import ingest_attachment_and_extract_offer
 from app.infrastructure.ai.extractor import extract_offer_hybrid
 from app.infrastructure.ai.provider import LLMProvider, generate_grounded_reply
 from app.infrastructure.db.models import (
@@ -21,6 +22,7 @@ from app.infrastructure.db.models import (
     Conversation,
     ConversationEvent,
     Message,
+    OfferAttachment,
 )
 
 
@@ -288,3 +290,174 @@ def extract_conversation_offer(
     db.flush()
     db.commit()
     return extracted.model_dump(mode="json")
+
+
+def ingest_conversation_attachment(
+    db: Session,
+    *,
+    organization_id: UUID,
+    actor_user_id: UUID,
+    conversation_id: UUID,
+    filename: str,
+    raw_bytes: bytes,
+    content_type: str | None = None,
+    expected_currency: str | None = None,
+    provider: LLMProvider | None = None,
+    ip_address: str | None = None,
+) -> dict:
+    """Ingest a PDF/XLSX/DOCX supplier attachment, preserve page/cell provenance, and run hybrid extraction."""
+    conv = db.scalar(
+        select(Conversation).where(
+            Conversation.id == conversation_id,
+            Conversation.organization_id == organization_id,
+        )
+    )
+    if conv is None:
+        raise NotFoundError("Conversation not found.")
+
+    parsed, extracted = ingest_attachment_and_extract_offer(
+        filename=filename,
+        raw_bytes=raw_bytes,
+        content_type=content_type,
+        expected_currency=expected_currency,
+        provider=provider,
+    )
+
+    evidence_map = [
+        {"source_ref": seg.source_ref, "location_type": seg.location_type, "text": seg.text}
+        for seg in parsed.segments
+    ]
+    extracted_payload = extracted.model_dump(mode="json")
+
+    msg = Message(
+        organization_id=organization_id,
+        conversation_id=conversation_id,
+        sender_type="CUSTOMER",
+        sender_id=str(actor_user_id),
+        message_type="ATTACHMENT",
+        content=parsed.combined_text[:10_000] or f"Uploaded attachment: {parsed.filename}",
+        attachments_json=[
+            {
+                "filename": parsed.filename,
+                "content_type": parsed.content_type,
+                "byte_size": parsed.byte_size,
+                "file_sha256": parsed.file_sha256,
+                "segment_count": len(parsed.segments),
+            }
+        ],
+        delivery_status="RECEIVED",
+        metadata_json={"source_file": parsed.filename, "file_sha256": parsed.file_sha256},
+    )
+    db.add(msg)
+    db.flush()
+
+    attachment = OfferAttachment(
+        organization_id=organization_id,
+        conversation_id=conversation_id,
+        message_id=msg.id,
+        filename=parsed.filename,
+        content_type=parsed.content_type,
+        file_sha256=parsed.file_sha256,
+        byte_size=parsed.byte_size,
+        extracted_text=parsed.combined_text,
+        evidence_map_json=evidence_map,
+        extraction_result_json=extracted_payload,
+        uploaded_by_user_id=actor_user_id,
+    )
+    db.add(attachment)
+
+    db.add(
+        AiUsageLog(
+            organization_id=organization_id,
+            provider=extracted.provider,
+            model=extracted.model,
+            prompt_version=extracted.prompt_version,
+            operation="attachment_offer_extraction",
+            input_tokens=extracted.input_tokens,
+            output_tokens=extracted.output_tokens,
+            estimated_cost_usd=extracted.estimated_cost_usd,
+            latency_ms=extracted.latency_ms,
+            validation_failed=extracted.validation_failed,
+            injection_detected=extracted.injection_detected,
+        )
+    )
+
+    conv.last_message_at = datetime.now(timezone.utc)
+    conv.version += 1
+
+    db.flush()
+    record_audit_event(
+        db,
+        organization_id=organization_id,
+        actor_user_id=actor_user_id,
+        action="conversation.attachment_ingested",
+        resource_type="offer_attachment",
+        resource_id=str(attachment.id),
+        ip_address=ip_address,
+        metadata={
+            "conversation_id": str(conversation_id),
+            "filename": parsed.filename,
+            "byte_size": parsed.byte_size,
+            "file_sha256": parsed.file_sha256,
+            "segment_count": len(parsed.segments),
+            "injection_detected": extracted.injection_detected,
+            "requires_human_review": extracted.requires_human_review,
+        },
+    )
+    db.flush()
+    attachment_id = str(attachment.id)
+    message_id = str(msg.id)
+    db.commit()
+
+    return {
+        "attachment_id": attachment_id,
+        "message_id": message_id,
+        "filename": parsed.filename,
+        "content_type": parsed.content_type,
+        "byte_size": parsed.byte_size,
+        "file_sha256": parsed.file_sha256,
+        "evidence_segments": evidence_map,
+        "extraction": extracted_payload,
+    }
+
+
+def list_conversation_attachments(
+    db: Session,
+    *,
+    organization_id: UUID,
+    conversation_id: UUID,
+) -> list[dict]:
+    conv = db.scalar(
+        select(Conversation).where(
+            Conversation.id == conversation_id,
+            Conversation.organization_id == organization_id,
+        )
+    )
+    if conv is None:
+        raise NotFoundError("Conversation not found.")
+
+    rows = list(
+        db.scalars(
+            select(OfferAttachment)
+            .where(
+                OfferAttachment.organization_id == organization_id,
+                OfferAttachment.conversation_id == conversation_id,
+            )
+            .order_by(OfferAttachment.created_at.desc())
+        ).all()
+    )
+    return [
+        {
+            "attachment_id": str(r.id),
+            "conversation_id": str(r.conversation_id),
+            "message_id": str(r.message_id) if r.message_id else None,
+            "filename": r.filename,
+            "content_type": r.content_type,
+            "byte_size": r.byte_size,
+            "file_sha256": r.file_sha256,
+            "evidence_segments": r.evidence_map_json,
+            "extraction": r.extraction_result_json,
+            "created_at": r.created_at.isoformat(),
+        }
+        for r in rows
+    ]

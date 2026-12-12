@@ -1,7 +1,7 @@
 from decimal import Decimal
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, Query, status
+from fastapi import APIRouter, Depends, File, Form, Query, UploadFile, status
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
@@ -241,4 +241,39 @@ def extract_offer_from_conversation(
         conversation_id=conversation_id,
         expected_currency=payload.expected_currency,
         ip_address=ctx.ip_address,
+    )
+
+
+@router.post("/{conversation_id}/attachments/ingest", response_model=dict, status_code=status.HTTP_201_CREATED)
+async def ingest_offer_attachment(
+    conversation_id: UUID,
+    file: UploadFile = File(...),
+    expected_currency: str | None = Form(default=None),
+    ctx: TenantContext = Depends(require_permission(Permission.CONVERSATION_WRITE)),
+    db: Session = Depends(get_db),
+) -> dict:
+    raw_bytes = await file.read()
+    return ai_communication_service.ingest_conversation_attachment(
+        db,
+        organization_id=ctx.organization_id,
+        actor_user_id=ctx.user.id,
+        conversation_id=conversation_id,
+        filename=file.filename or "attachment",
+        raw_bytes=raw_bytes,
+        content_type=file.content_type,
+        expected_currency=expected_currency,
+        ip_address=ctx.ip_address,
+    )
+
+
+@router.get("/{conversation_id}/attachments", response_model=list[dict])
+def get_offer_attachments(
+    conversation_id: UUID,
+    ctx: TenantContext = Depends(require_permission(Permission.CONVERSATION_READ)),
+    db: Session = Depends(get_db),
+) -> list[dict]:
+    return ai_communication_service.list_conversation_attachments(
+        db,
+        organization_id=ctx.organization_id,
+        conversation_id=conversation_id,
     )
