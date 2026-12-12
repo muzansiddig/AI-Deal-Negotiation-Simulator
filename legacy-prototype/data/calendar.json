@@ -1,0 +1,24 @@
+[
+  {
+    "id": "evt_90695271",
+    "title": "Negotiation Alignment Call — Stratos Cloud Systems",
+    "dealId": "deal_cloud_vendor",
+    "attendee": "Marcus Vance (Stratos Cloud Systems)",
+    "startTime": "2026-12-08T14:23:38.158Z",
+    "durationMinutes": 30,
+    "agenda": "Present counter-offer ($121,200), align on Annual Upfront terms, and confirm closing timeline.",
+    "source": "Calendar Agent (___Calendar_Agent.json)",
+    "createdAt": "2026-12-07T14:23:38.160Z"
+  },
+  {
+    "id": "evt_initial_1",
+    "title": "Acme Corp Renewal Strategy Sync",
+    "dealId": "deal_saas_enterprise",
+    "attendee": "Sarah Chen (Acme Corp)",
+    "startTime": "2026-12-08T14:06:53.446Z",
+    "durationMinutes": 30,
+    "agenda": "Review 2-year price-lock counter-offer and seat tier breakdown.",
+    "source": "Calendar Agent",
+    "createdAt": "2026-12-07T14:06:53.446Z"
+  }
+]

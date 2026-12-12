@@ -1,0 +1,217 @@
+{
+  "name": "🤖 Deal Email Agent",
+  "nodes": [
+    {
+      "parameters": {
+        "workflowInputs": {
+          "values": [
+            { "name": "query", "type": "string" },
+            { "name": "dealId", "type": "string" },
+            { "name": "approved", "type": "boolean" }
+          ]
+        }
+      },
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1.1,
+      "position": [ -320, 0 ],
+      "id": "d31da9bf-eef9-4c33-bd51-fcc014114771",
+      "name": "When Executed by Supervisor"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "boolean": [
+            {
+              "value1": "={{ $json.approved === true }}",
+              "value2": true
+            }
+          ]
+        }
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [ -80, 0 ],
+      "id": "e11da9bf-eef9-4c33-bd51-fcc014114772",
+      "name": "Email Approval Gate"
+    },
+    {
+      "parameters": {
+        "jsCode": "const input = $input.first().json || {};\nreturn [{\n  json: {\n    ok: true,\n    status: 'PENDING_APPROVAL',\n    agent: 'EmailAgent',\n    dealId: input.dealId || null,\n    proposedQuery: input.query || '',\n    message: 'External email send blocked pending human approval.'\n  }\n}];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [ 200, 140 ],
+      "id": "e11da9bf-eef9-4c33-bd51-fcc014114773",
+      "name": "Hold Email For Approval"
+    },
+    {
+      "parameters": {
+        "promptType": "define",
+        "text": "={{ $json.query }}",
+        "options": {
+          "systemMessage": "You are the Deal Negotiation Email Agent. Search incoming deal proposals, retrieve email threads, send approved counter-offers, and reply professionally while preserving negotiation leverage and confidentiality."
+        }
+      },
+      "type": "@n8n/n8n-nodes-langchain.agent",
+      "typeVersion": 1.7,
+      "position": [ 220, -40 ],
+      "id": "769723a2-3f91-4e73-bec1-c01e8584d1d1",
+      "name": "Email Negotiation Agent",
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "jsCode": "const err = $input.first().json || {};\nreturn [{ json: { ok: false, agent: 'EmailAgent', error: err.message || 'Email agent failed', timestamp: new Date().toISOString() } }];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [ 520, 40 ],
+      "id": "769723a2-3f91-4e73-bec1-c01e85849999",
+      "name": "Handle Agent Error"
+    },
+    {
+      "parameters": {
+        "model": { "__rl": true, "mode": "list", "value": "gpt-4o-mini" },
+        "options": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.lmChatOpenAi",
+      "typeVersion": 1.2,
+      "position": [ 20, 300 ],
+      "id": "cb9d501d-2314-4319-9d27-df27278f71b4",
+      "name": "OpenAI Chat Model",
+      "credentials": {
+        "openAiApi": { "id": "REPLACE_WITH_OPENAI_CREDENTIAL_ID", "name": "OpenAI Account" }
+      }
+    },
+    {
+      "parameters": {
+        "modelName": "models/gemini-2.5-flash",
+        "options": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.lmChatGoogleGemini",
+      "typeVersion": 1,
+      "position": [ 20, 460 ],
+      "id": "119d501d-2314-4319-9d27-df27278f71b5",
+      "name": "Google Gemini Model (Alternative)",
+      "credentials": {
+        "googlePalmApi": { "id": "REPLACE_WITH_GEMINI_CREDENTIAL_ID", "name": "Google Gemini Account" }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "get",
+        "messageId": "={{ /*n8n-auto-generated-fromAI-override*/ $fromAI('Message_ID', ``, 'string') }}"
+      },
+      "type": "n8n-nodes-base.gmailTool",
+      "typeVersion": 2.1,
+      "position": [ 460, 300 ],
+      "id": "0a083353-5ada-405e-9b7e-18b502e94341",
+      "name": "Get Deal Email",
+      "webhookId": "23cab367-2fde-469c-90c0-7422b3e3029a",
+      "credentials": {
+        "gmailOAuth2": { "id": "REPLACE_WITH_GMAIL_CREDENTIAL_ID", "name": "Gmail Account" }
+      }
+    },
+    {
+      "parameters": {
+        "sendTo": "={{ /*n8n-auto-generated-fromAI-override*/ $fromAI('To', ``, 'string') }}",
+        "subject": "={{ /*n8n-auto-generated-fromAI-override*/ $fromAI('Subject', ``, 'string') }}",
+        "message": "={{ /*n8n-auto-generated-fromAI-override*/ $fromAI('Message', ``, 'string') }}",
+        "options": { "appendAttribution": false }
+      },
+      "type": "n8n-nodes-base.gmailTool",
+      "typeVersion": 2.1,
+      "position": [ 220, 300 ],
+      "id": "8784ca2c-ffee-4733-bce0-cbf229fa0712",
+      "name": "Send Deal Offer",
+      "webhookId": "226ae793-e628-45cc-82e8-ac231523372d",
+      "credentials": {
+        "gmailOAuth2": { "id": "REPLACE_WITH_GMAIL_CREDENTIAL_ID", "name": "Gmail Account" }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "getAll",
+        "limit": "={{ /*n8n-auto-generated-fromAI-override*/ $fromAI('Limit', ``, 'number') }}",
+        "simple": "={{ /*n8n-auto-generated-fromAI-override*/ $fromAI('Simplify', ``, 'boolean') }}",
+        "filters": { "readStatus": "unread" },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.gmailTool",
+      "typeVersion": 2.1,
+      "position": [ 340, 300 ],
+      "id": "74170ca5-208b-488f-a42f-90ade5fb2a45",
+      "name": "Search Deal Threads",
+      "webhookId": "3cee156b-6a90-42a8-a594-cfa521b967c5",
+      "credentials": {
+        "gmailOAuth2": { "id": "REPLACE_WITH_GMAIL_CREDENTIAL_ID", "name": "Gmail Account" }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "reply",
+        "messageId": "={{ /*n8n-auto-generated-fromAI-override*/ $fromAI('Message_ID', ``, 'string') }}",
+        "message": "={{ /*n8n-auto-generated-fromAI-override*/ $fromAI('Message', ``, 'string') }}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.gmailTool",
+      "typeVersion": 2.1,
+      "position": [ 580, 300 ],
+      "id": "b0afe050-2512-468a-b83b-fba815349885",
+      "name": "Reply to Counterparty",
+      "webhookId": "f967c0e5-c3c5-4934-8d65-3b6e6da10444",
+      "credentials": {
+        "gmailOAuth2": { "id": "REPLACE_WITH_GMAIL_CREDENTIAL_ID", "name": "Gmail Account" }
+      }
+    }
+  ],
+  "pinData": {
+    "When Executed by Supervisor": [
+      {
+        "json": {
+          "query": "Send our counter-offer of $88,000 with Net-30 terms to procurement@acme.example.com for the Enterprise SaaS Renewal.",
+          "dealId": "deal_saas_enterprise",
+          "approved": false
+        }
+      }
+    ]
+  },
+  "connections": {
+    "When Executed by Supervisor": {
+      "main": [[{ "node": "Email Approval Gate", "type": "main", "index": 0 }]]
+    },
+    "Email Approval Gate": {
+      "main": [
+        [{ "node": "Email Negotiation Agent", "type": "main", "index": 0 }],
+        [{ "node": "Hold Email For Approval", "type": "main", "index": 0 }]
+      ]
+    },
+    "Email Negotiation Agent": {
+      "main": [
+        [],
+        [{ "node": "Handle Agent Error", "type": "main", "index": 0 }]
+      ]
+    },
+    "OpenAI Chat Model": {
+      "ai_languageModel": [[{ "node": "Email Negotiation Agent", "type": "ai_languageModel", "index": 0 }]]
+    },
+    "Get Deal Email": {
+      "ai_tool": [[{ "node": "Email Negotiation Agent", "type": "ai_tool", "index": 0 }]]
+    },
+    "Send Deal Offer": {
+      "ai_tool": [[{ "node": "Email Negotiation Agent", "type": "ai_tool", "index": 0 }]]
+    },
+    "Search Deal Threads": {
+      "ai_tool": [[{ "node": "Email Negotiation Agent", "type": "ai_tool", "index": 0 }]]
+    },
+    "Reply to Counterparty": {
+      "ai_tool": [[{ "node": "Email Negotiation Agent", "type": "ai_tool", "index": 0 }]]
+    }
+  },
+  "active": false,
+  "settings": { "executionOrder": "v1" },
+  "versionId": "1581dfb2-f629-4bd5-b6da-98d5794d48c7",
+  "meta": { "templateCredsSetupCompleted": false },
+  "id": "dTz60sOyMjxoI43Z",
+  "tags": [{ "name": "deal-negotiation" }]
+}

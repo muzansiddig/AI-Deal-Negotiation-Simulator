@@ -1,0 +1,32 @@
+[
+  {
+    "id": "cnt_sarah",
+    "name": "Sarah Chen",
+    "company": "Acme Corp",
+    "role": "VP of Procurement",
+    "email": "sarah.chen@acmecorp.example.com",
+    "relationship": "Cautious",
+    "notes": "Data-driven negotiator; values SLA guarantees and predictable multi-year budgeting.",
+    "updatedAt": "2026-12-06T14:06:53.446Z"
+  },
+  {
+    "id": "cnt_marcus",
+    "name": "Marcus Vance",
+    "company": "Stratos Cloud Systems",
+    "role": "Enterprise Account Director",
+    "email": "m.vance@stratoscloud.example.com",
+    "relationship": "Collaborative",
+    "notes": "Linked to deal: Cloud Infrastructure 2-Year Vendor Contract",
+    "updatedAt": "2026-12-07T14:23:38.082Z"
+  },
+  {
+    "id": "cnt_omar",
+    "name": "Omar Haddad",
+    "company": "Nova Retail Group",
+    "role": "Chief Digital Officer",
+    "email": "omar.haddad@novaretail.example.com",
+    "relationship": "Warm",
+    "notes": "Prioritizes speed to deployment and measurable automation ROI.",
+    "updatedAt": "2026-12-07T14:06:53.446Z"
+  }
+]

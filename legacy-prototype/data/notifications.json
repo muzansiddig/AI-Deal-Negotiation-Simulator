@@ -1,0 +1,33 @@
+[
+  {
+    "id": "ntf_ef36dee0",
+    "timestamp": "2026-12-07T14:23:38.174Z",
+    "channel": "email",
+    "dealId": "deal_cloud_vendor",
+    "dealTitle": "Cloud Infrastructure 2-Year Vendor Contract",
+    "status": "simulated",
+    "recipient": "m.vance@stratoscloud.example.com",
+    "message": "Updated Proposal & Path to Close — Cloud Infrastructure 2-Year Vendor Contract\n\nHi Marcus Vance,\n\nThank you for sharing your latest terms on Cloud Infrastructure 2-Year Vendor Contract. We value our partnership with Stratos Cloud Systems and want to structure an agreement that delivers clear mutual ROI.\n\nBased on the requested scope and timeline (14 days), we can bridge the gap by proposing $121,200 paired with full onboarding support, SLA protection, and a multi-year rate lock.\n\nLet's hop on a quick 30-minute call tomorrow to finalize the remaining details and get this across the finish line.\n\nBest regards,\nAI Deal Negotiation Team"
+  },
+  {
+    "id": "ntf_bb3c1cfd",
+    "timestamp": "2026-12-07T14:23:38.171Z",
+    "channel": "telegram",
+    "dealId": "deal_cloud_vendor",
+    "dealTitle": "Cloud Infrastructure 2-Year Vendor Contract",
+    "status": "simulated",
+    "recipient": "Telegram (configure Bot Token & Chat ID in Settings)",
+    "message": "🤝 AI Deal & Negotiation Simulator\nDeal: Cloud Infrastructure 2-Year Vendor Contract\nCounterparty: Stratos Cloud Systems\nVerdict: WALK_AWAY (Score: 9/100, Risk: HIGH)\nOffer: $145,000 | Counter: $121,200\nSummary: Unfavorable economics (9/100). The offer of $145,000 breaches the walk-away boundary ($128,000) by $17,000. Recommend issuing a firm restructuring counter at $121,200 or activating BATNA."
+  },
+  {
+    "id": "ntf_8323f2b9",
+    "timestamp": "2026-12-07T14:23:38.168Z",
+    "channel": "json",
+    "dealId": "deal_cloud_vendor",
+    "dealTitle": "Cloud Infrastructure 2-Year Vendor Contract",
+    "status": "delivered",
+    "recipient": "deal-result-deal_cloud_vendor-1796653418165.json",
+    "message": "Saved structured deal decision JSON (WALK_AWAY, score 9/100).",
+    "downloadUrl": "/api/results/deal-result-deal_cloud_vendor-1796653418165.json"
+  }
+]

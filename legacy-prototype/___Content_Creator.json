@@ -1,0 +1,103 @@
+{
+  "name": "🤖 Deal Content Creator",
+  "nodes": [
+    {
+      "parameters": {
+        "workflowInputs": {
+          "values": [
+            { "name": "query", "type": "string" },
+            { "name": "dealId", "type": "string" }
+          ]
+        }
+      },
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1.1,
+      "position": [ -460, 0 ],
+      "id": "f4d231a6-407f-4611-8edf-2685c61f4ba6",
+      "name": "When Executed by Supervisor"
+    },
+    {
+      "parameters": {
+        "promptType": "define",
+        "text": "={{ $json.query }}",
+        "options": {
+          "systemMessage": "You are an expert B2B Deal Strategist and Proposal Writer.\nDraft persuasive counter-offer emails, executive deal briefs, term-sheet clauses, and value-justification narratives tailored to the negotiation context."
+        }
+      },
+      "type": "@n8n/n8n-nodes-langchain.agent",
+      "typeVersion": 1.7,
+      "position": [ -220, 0 ],
+      "id": "3fc4ba7c-b798-465c-a374-90e63e8c9eb3",
+      "name": "Proposal & Counter-Offer Agent",
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "jsCode": "const err = $input.first().json || {};\nreturn [{ json: { ok: false, agent: 'ContentCreator', error: err.message || 'Content generation failed', timestamp: new Date().toISOString() } }];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [ 80, 80 ],
+      "id": "3fc4ba7c-b798-465c-a374-90e63e8c9999",
+      "name": "Handle Agent Error"
+    },
+    {
+      "parameters": {
+        "model": { "__rl": true, "mode": "list", "value": "gpt-4o-mini" },
+        "options": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.lmChatOpenAi",
+      "typeVersion": 1.2,
+      "position": [ -260, 200 ],
+      "id": "559c88c9-37c3-4119-9ad7-47cb21d9659d",
+      "name": "OpenAI Chat Model",
+      "credentials": {
+        "openAiApi": { "id": "REPLACE_WITH_OPENAI_CREDENTIAL_ID", "name": "OpenAI Account" }
+      }
+    },
+    {
+      "parameters": {
+        "modelName": "models/gemini-2.5-flash",
+        "options": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.lmChatGoogleGemini",
+      "typeVersion": 1,
+      "position": [ -260, 360 ],
+      "id": "659c88c9-37c3-4119-9ad7-47cb21d9659e",
+      "name": "Google Gemini Model (Alternative)",
+      "credentials": {
+        "googlePalmApi": { "id": "REPLACE_WITH_GEMINI_CREDENTIAL_ID", "name": "Google Gemini Account" }
+      }
+    }
+  ],
+  "pinData": {
+    "When Executed by Supervisor": [
+      {
+        "json": {
+          "query": "Draft a collaborative counter-offer email proposing $88,000/yr with annual upfront billing and a 2-year price lock.",
+          "dealId": "deal_saas_enterprise"
+        }
+      }
+    ]
+  },
+  "connections": {
+    "When Executed by Supervisor": {
+      "main": [[{ "node": "Proposal & Counter-Offer Agent", "type": "main", "index": 0 }]]
+    },
+    "Proposal & Counter-Offer Agent": {
+      "main": [
+        [],
+        [{ "node": "Handle Agent Error", "type": "main", "index": 0 }]
+      ]
+    },
+    "OpenAI Chat Model": {
+      "ai_languageModel": [[{ "node": "Proposal & Counter-Offer Agent", "type": "ai_languageModel", "index": 0 }]]
+    }
+  },
+  "active": false,
+  "settings": { "executionOrder": "v1" },
+  "versionId": "140d34e2-3224-4f68-a372-61f475e0a9c3",
+  "meta": { "templateCredsSetupCompleted": false },
+  "id": "iO6zfOcGN2f9u82x",
+  "tags": [{ "name": "deal-negotiation" }]
+}

@@ -1,57 +1,51 @@
+# NexaNegotiation
 
-# AI Deal & Negotiation Simulator
+**Multi-Tenant AI Business Communication & Negotiation SaaS Platform**
 
-**A powerful AI Agent built with n8n to automate deal negotiation and decision-making workflows**
-
----
-
-## **🚀 Project Overview**
-
-**AI Deal & Negotiation Simulator** is an intelligent, fully automated agent designed to analyze, evaluate, and negotiate deals using **n8n** and AI models such as **OpenAI GPT / Gemini**.
-
-This project demonstrates how  can create professional-grade AI workflows that combine **automation, decision-making, and AI integration**, without the need for a team or complex infrastructure.
+> Current Status: **Milestone 1 Complete** (Multi-Tenant Foundation, PostgreSQL 16 + Row-Level Security, RBAC, Invitations, Organization Policies, Audit Logs, and React/TypeScript SaaS UI). See [docs/IMPLEMENTATION_STATUS.md](docs/IMPLEMENTATION_STATUS.md) for the exact roadmap and verification status.
 
 ---
 
-## **✨ Key Features**
-
-* **Intelligent Deal Evaluation:** AI Agent analyzes deals and recommends the best course of action.
-* **Workflow Automation with n8n:** Modular and easily extendable workflows for various use cases.
-* **Solo Developer Friendly:** Fully functional as a personal project, no complex setup required.
-* **Automated Notifications:** Receive results via email, Telegram, or save to JSON files.
-* **Ready-to-Use JSON Workflows:** Import directly into n8n and start running immediately.
+## Stack
+- **Backend:** Python 3.12+, FastAPI, SQLAlchemy 2.x, Alembic, Pydantic v2, Argon2id, PyJWT, Fernet encryption, PostgreSQL 16 (with Row-Level Security via `nexa_app` `NOBYPASSRLS`)
+- **Frontend:** React 18, TypeScript, Vite, Tailwind CSS, TanStack Query, Zustand, React Hook Form, Zod
+- **Infrastructure:** Docker Compose, GitHub Actions CI
 
 ---
 
-## **🛠 Technologies Used**
+## Local Quick Start (Milestone 1)
 
-* [n8n] – Open-source workflow automation platform
-* [OpenAI GPT](https://platform.openai.com/) / Gemini – AI-based decision making
-* Node.js – For custom code execution within workflows
-* JSON – Lightweight data storage for workflow results
+### 1. Start PostgreSQL 16 with RLS Roles
+```bash
+docker compose up -d postgres
+```
+
+### 2. Run Backend Migrations & API
+```bash
+cd backend
+python -m venv .venv
+# Windows: .venv\Scripts\activate  |  Linux/Mac: source .venv/bin/activate
+pip install -e ".[dev]"
+alembic upgrade head
+uvicorn app.main:app --reload --port 8000
+```
+OpenAPI docs: `http://localhost:8000/api/v1/docs`
+
+### 3. Run Frontend
+```bash
+cd frontend
+npm install
+npm run dev
+```
+Open `http://localhost:5173`
+
+### 4. Run Tests
+```bash
+cd backend
+pytest -v
+```
 
 ---
 
-## **⚡ How It Works**
-
-1. **Import Workflows:** Open n8n → Import → select JSON workflow files from the repository.
-2. **Configure AI Keys:** Add your OpenAI or Gemini API key in the relevant nodes.
-3. **Run the Workflow:** Execute the workflow to let the AI Agent analyze and negotiate deals.
-4. **View Results:** Check notifications or saved JSON files to review decisions and insights.
-
----
-
-## **📂 Included Workflows**
-
-* `___Content_Creator.json` – Automates content generation tasks
-* `___Calendar_Agent.json` – Manages calendar and scheduling
-* `___Contact_Agent.json` – Handles contacts and outreach
-* `___Email_Agent.json` – Automates email processing
-* `___Supervisor_Agent.json` – Oversees and coordinates other agents
-* `____Update_KB.json` – Updates knowledge base for smarter decisions
-
-> Each workflow is **fully functional and ready to import** into n8n for immediate use.
-
----
-
-This project highlights hands-on experience in building intelligent automation solutions independently.
+## Legacy Prototype
+The earlier Node.js + SQLite Deal Negotiation Simulator prototype and n8n JSON workflows are preserved in `legacy-prototype/`.

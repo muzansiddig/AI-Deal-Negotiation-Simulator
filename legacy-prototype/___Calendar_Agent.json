@@ -1,0 +1,180 @@
+{
+  "name": "🤖 Deal Calendar Agent",
+  "nodes": [
+    {
+      "parameters": {
+        "workflowInputs": {
+          "values": [
+            { "name": "query", "type": "string" },
+            { "name": "dealId", "type": "string" },
+            { "name": "approved", "type": "boolean" }
+          ]
+        }
+      },
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1.1,
+      "position": [ -440, 40 ],
+      "id": "95eb8173-1126-4b9a-9d20-84b222af319b",
+      "name": "When Executed by Supervisor"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "boolean": [
+            {
+              "value1": "={{ $json.approved === true }}",
+              "value2": true
+            }
+          ]
+        }
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [ -220, 40 ],
+      "id": "95eb8173-1126-4b9a-9d20-84b222af319c",
+      "name": "Calendar Approval Gate"
+    },
+    {
+      "parameters": {
+        "jsCode": "const input = $input.first().json || {};\nreturn [{\n  json: {\n    ok: true,\n    status: 'PENDING_APPROVAL',\n    agent: 'CalendarAgent',\n    dealId: input.dealId || null,\n    proposedQuery: input.query || '',\n    message: 'External calendar invite held pending human approval.'\n  }\n}];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [ 40, 180 ],
+      "id": "95eb8173-1126-4b9a-9d20-84b222af319d",
+      "name": "Hold Meeting For Approval"
+    },
+    {
+      "parameters": {
+        "promptType": "define",
+        "text": "={{ $json.query }}",
+        "options": {
+          "systemMessage": "=You are the Deal Calendar & Scheduling Agent.\nSchedule approved negotiation calls, legal reviews, and deal closing deadlines without overlapping existing meetings.\nCurrent date and time: {{ $now.toString() }}"
+        }
+      },
+      "type": "@n8n/n8n-nodes-langchain.agent",
+      "typeVersion": 1.7,
+      "position": [ 40, -20 ],
+      "id": "4d30beec-fc07-43d2-8210-023364d12654",
+      "name": "Deal Scheduling Agent",
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "jsCode": "const err = $input.first().json || {};\nreturn [{ json: { ok: false, agent: 'CalendarAgent', error: err.message || 'Calendar agent failed', timestamp: new Date().toISOString() } }];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [ 340, 60 ],
+      "id": "4d30beec-fc07-43d2-8210-023364d19999",
+      "name": "Handle Agent Error"
+    },
+    {
+      "parameters": {
+        "model": { "__rl": true, "mode": "list", "value": "gpt-4o-mini" },
+        "options": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.lmChatOpenAi",
+      "typeVersion": 1.2,
+      "position": [ -280, 320 ],
+      "id": "02bd41c0-4afd-4763-bce3-27e70e96386d",
+      "name": "OpenAI Chat Model",
+      "credentials": {
+        "openAiApi": { "id": "REPLACE_WITH_OPENAI_CREDENTIAL_ID", "name": "OpenAI Account" }
+      }
+    },
+    {
+      "parameters": {
+        "modelName": "models/gemini-2.5-flash",
+        "options": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.lmChatGoogleGemini",
+      "typeVersion": 1,
+      "position": [ -280, 480 ],
+      "id": "12bd41c0-4afd-4763-bce3-27e70e96386e",
+      "name": "Google Gemini Model (Alternative)",
+      "credentials": {
+        "googlePalmApi": { "id": "REPLACE_WITH_GEMINI_CREDENTIAL_ID", "name": "Google Gemini Account" }
+      }
+    },
+    {
+      "parameters": {
+        "calendar": { "__rl": true, "value": "primary", "mode": "id" },
+        "start": "={{ /*n8n-auto-generated-fromAI-override*/ $fromAI('Start', ``, 'string') }}",
+        "end": "={{ /*n8n-auto-generated-fromAI-override*/ $fromAI('End', ``, 'string') }}",
+        "additionalFields": {
+          "summary": "={{ /*n8n-auto-generated-fromAI-override*/ $fromAI('Summary', ``, 'string') }}"
+        }
+      },
+      "type": "n8n-nodes-base.googleCalendarTool",
+      "typeVersion": 1.3,
+      "position": [ -40, 320 ],
+      "id": "ab235f3c-65d4-4a6d-a792-d06948025a31",
+      "name": "Schedule Negotiation Call",
+      "credentials": {
+        "googleCalendarOAuth2Api": { "id": "REPLACE_WITH_GOOGLE_CALENDAR_CREDENTIAL_ID", "name": "Google Calendar Account" }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "getAll",
+        "calendar": { "__rl": true, "value": "primary", "mode": "id" },
+        "limit": "={{ /*n8n-auto-generated-fromAI-override*/ $fromAI('Limit', ``, 'number') }}",
+        "timeMin": "={{ /*n8n-auto-generated-fromAI-override*/ $fromAI('After', ``, 'string') }}",
+        "timeMax": "={{ /*n8n-auto-generated-fromAI-override*/ $fromAI('Before', ``, 'string') }}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.googleCalendarTool",
+      "typeVersion": 1.3,
+      "position": [ 100, 320 ],
+      "id": "ac2af861-b8f4-4350-a8ee-8ab38f41c389",
+      "name": "Check Availability",
+      "credentials": {
+        "googleCalendarOAuth2Api": { "id": "REPLACE_WITH_GOOGLE_CALENDAR_CREDENTIAL_ID", "name": "Google Calendar Account" }
+      }
+    }
+  ],
+  "pinData": {
+    "When Executed by Supervisor": [
+      {
+        "json": {
+          "query": "Schedule a 30-minute counter-offer negotiation call with Acme Corp for tomorrow at 10:00 AM.",
+          "dealId": "deal_saas_enterprise",
+          "approved": false
+        }
+      }
+    ]
+  },
+  "connections": {
+    "When Executed by Supervisor": {
+      "main": [[{ "node": "Calendar Approval Gate", "type": "main", "index": 0 }]]
+    },
+    "Calendar Approval Gate": {
+      "main": [
+        [{ "node": "Deal Scheduling Agent", "type": "main", "index": 0 }],
+        [{ "node": "Hold Meeting For Approval", "type": "main", "index": 0 }]
+      ]
+    },
+    "Deal Scheduling Agent": {
+      "main": [
+        [],
+        [{ "node": "Handle Agent Error", "type": "main", "index": 0 }]
+      ]
+    },
+    "OpenAI Chat Model": {
+      "ai_languageModel": [[{ "node": "Deal Scheduling Agent", "type": "ai_languageModel", "index": 0 }]]
+    },
+    "Schedule Negotiation Call": {
+      "ai_tool": [[{ "node": "Deal Scheduling Agent", "type": "ai_tool", "index": 0 }]]
+    },
+    "Check Availability": {
+      "ai_tool": [[{ "node": "Deal Scheduling Agent", "type": "ai_tool", "index": 0 }]]
+    }
+  },
+  "active": false,
+  "settings": { "executionOrder": "v1", "callerPolicy": "workflowsFromSameOwner" },
+  "versionId": "89302a2f-046c-49fa-9523-808419ba46df",
+  "meta": { "templateCredsSetupCompleted": false },
+  "id": "MLn87xEu4fgL9LP7",
+  "tags": [{ "name": "deal-negotiation" }]
+}

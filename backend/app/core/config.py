@@ -1,0 +1,70 @@
+from functools import lru_cache
+from pydantic import Field
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+class Settings(BaseSettings):
+    model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8", extra="ignore")
+
+    app_name: str = "NexaNegotiation API"
+    app_env: str = Field(default="development", alias="APP_ENV")
+    api_v1_prefix: str = "/api/v1"
+
+    # Runtime connection uses non-superuser nexa_app so PostgreSQL RLS is enforced
+    database_url: str = Field(
+        default="postgresql+psycopg://nexa_app:nexa_app_dev_password@localhost:5433/nexanegotiation",
+        alias="DATABASE_URL",
+    )
+    # Alembic DDL migrations use owner role nexa_admin
+    migration_database_url: str = Field(
+        default="postgresql+psycopg://nexa_admin:nexa_admin_dev_password@localhost:5433/nexanegotiation",
+        alias="MIGRATION_DATABASE_URL",
+    )
+
+    jwt_secret_key: str = Field(
+        default="dev-only-jwt-secret-key-change-in-production-32bytes",
+        alias="JWT_SECRET_KEY",
+    )
+    jwt_algorithm: str = "HS256"
+    access_token_ttl_minutes: int = 30
+    refresh_token_ttl_days: int = 7
+
+    credentials_encryption_key: str = Field(
+        default="dev-only-encryption-secret-change-in-production",
+        alias="CREDENTIALS_ENCRYPTION_KEY",
+    )
+
+    cors_origins: str = Field(
+        default="http://localhost:5173,http://localhost:3000",
+        alias="CORS_ORIGINS",
+    )
+
+    telegram_live_delivery: bool = Field(default=False, alias="TELEGRAM_LIVE_DELIVERY")
+    public_webhook_base_url: str = Field(default="", alias="PUBLIC_WEBHOOK_BASE_URL")
+    max_request_body_bytes: int = Field(default=1_048_576, alias="MAX_REQUEST_BODY_BYTES")
+    rate_limit_enabled: bool = Field(default=True, alias="RATE_LIMIT_ENABLED")
+
+    @property
+    def cors_origin_list(self) -> list[str]:
+        return [origin.strip() for origin in self.cors_origins.split(",") if origin.strip()]
+
+    def validate_production_security(self) -> None:
+        """Fail fast if insecure default secrets are used in staging/production."""
+        if self.app_env.strip().lower() not in ("production", "prod", "staging"):
+            return
+        if "dev-only" in self.jwt_secret_key.lower() or len(self.jwt_secret_key.strip()) < 32:
+            raise RuntimeError(
+                "SECURITY_FATAL: JWT_SECRET_KEY must be >= 32 chars and must not use a dev-only default in production."
+            )
+        if (
+            "dev-only" in self.credentials_encryption_key.lower()
+            or len(self.credentials_encryption_key.strip()) < 32
+        ):
+            raise RuntimeError(
+                "SECURITY_FATAL: CREDENTIALS_ENCRYPTION_KEY must be >= 32 chars and must not use a dev-only default in production."
+            )
+
+
+@lru_cache
+def get_settings() -> Settings:
+    return Settings()

@@ -1,0 +1,207 @@
+from dataclasses import asdict
+from datetime import datetime, timedelta, timezone
+from decimal import Decimal
+from uuid import UUID
+
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from app.application.audit_service import record_audit_event
+from app.application.knowledge_service import search_knowledge_chunks
+from app.application.organization_service import get_organization_with_policy
+from app.core.errors import NotFoundError
+from app.domain.conversations.state_machine import ConversationStatus
+from app.domain.policies.approval_integrity import compute_payload_sha256
+from app.domain.policies.autonomy import evaluate_autonomy_decision
+from app.infrastructure.ai.provider import generate_grounded_reply
+from app.infrastructure.db.models import (
+    AiUsageLog,
+    ApprovalRequest,
+    Conversation,
+    ConversationEvent,
+    Message,
+)
+
+
+def suggest_conversation_reply(
+    db: Session,
+    *,
+    organization_id: UUID,
+    actor_user_id: UUID,
+    conversation_id: UUID,
+    override_discount_pct: Decimal | None = None,
+    ip_address: str | None = None,
+) -> dict:
+    conv = db.scalar(
+        select(Conversation).where(
+            Conversation.id == conversation_id,
+            Conversation.organization_id == organization_id,
+        )
+    )
+    if conv is None:
+        raise NotFoundError("Conversation not found.")
+
+    _, policy = get_organization_with_policy(db, organization_id=organization_id)
+
+    messages = list(
+        db.scalars(
+            select(Message)
+            .where(
+                Message.organization_id == organization_id,
+                Message.conversation_id == conversation_id,
+                Message.message_type == "TEXT",
+            )
+            .order_by(Message.created_at.asc())
+        ).all()
+    )
+    customer_texts = [m.content for m in messages if m.sender_type == "CUSTOMER"]
+    query_seed = customer_texts[-1] if customer_texts else (conv.subject or "pricing")
+
+    # Tenant-scoped KB retrieval (PostgreSQL FTS + RLS)
+    kb_chunks = search_knowledge_chunks(db, organization_id=organization_id, query_text=query_seed, limit=4)
+
+    gen = generate_grounded_reply(
+        customer_messages=customer_texts or [conv.subject or "General inquiry"],
+        kb_chunks=kb_chunks,
+        approved_tone=policy.approved_tone,
+        max_discount_pct=policy.max_discount_pct,
+    )
+
+    proposed_discount = (
+        override_discount_pct if override_discount_pct is not None else gen.output.proposed_discount_pct
+    )
+
+    # Record real AI usage telemetry
+    usage = AiUsageLog(
+        organization_id=organization_id,
+        provider=gen.provider,
+        model=gen.model,
+        prompt_version=gen.prompt_version,
+        operation="conversation_reply_suggestion",
+        input_tokens=gen.input_tokens,
+        output_tokens=gen.output_tokens,
+        estimated_cost_usd=gen.estimated_cost_usd,
+        latency_ms=gen.latency_ms,
+        validation_failed=gen.validation_failed,
+        injection_detected=gen.injection_detected,
+    )
+    db.add(usage)
+
+    # Backend-enforced Autonomy Mode check
+    autonomy = evaluate_autonomy_decision(
+        autonomy_mode=policy.autonomy_mode,
+        max_discount_pct=policy.max_discount_pct,
+        approval_discount_threshold_pct=policy.require_human_approval_above_discount_pct,
+        restricted_commitments=policy.restricted_commitments_json or [],
+        proposed_discount_pct=proposed_discount,
+        confidence=gen.output.confidence,
+        requires_escalation=gen.output.requires_escalation,
+        injection_detected=gen.injection_detected,
+        proposed_reply=gen.output.proposed_reply,
+    )
+
+    now = datetime.now(timezone.utc)
+    sent_message: Message | None = None
+    approval_req: ApprovalRequest | None = None
+
+    if autonomy.execute_automatically:
+        sent_message = Message(
+            organization_id=organization_id,
+            conversation_id=conv.id,
+            sender_type="AI_AGENT",
+            sender_id=gen.model,
+            message_type="TEXT",
+            content=gen.output.proposed_reply,
+            delivery_status="SENT",
+            metadata_json={
+                "provider": gen.provider,
+                "intent": gen.output.intent.value,
+                "confidence": gen.output.confidence,
+                "grounded_chunk_ids": gen.output.grounded_chunk_ids,
+            },
+        )
+        db.add(sent_message)
+        conv.last_message_at = now
+        conv.unread_count = 0
+        conv.version += 1
+        execution_status = "SENT_AUTOMATICALLY"
+    else:
+        proposed_payload = {
+            "proposed_reply": gen.output.proposed_reply,
+            "intent": gen.output.intent.value,
+            "confidence": gen.output.confidence,
+            "proposed_discount_pct": str(proposed_discount),
+            "grounded_chunk_ids": gen.output.grounded_chunk_ids,
+            "injection_detected": gen.injection_detected,
+        }
+        approval_req = ApprovalRequest(
+            organization_id=organization_id,
+            conversation_id=conv.id,
+            action_type="SEND_AI_REPLY",
+            reason=autonomy.reason,
+            risk_level=autonomy.risk_level,
+            proposed_payload_json=proposed_payload,
+            content_sha256=compute_payload_sha256(proposed_payload),
+            status="PENDING",
+            requested_by_type="AI_AGENT",
+            requested_by_user_id=actor_user_id,
+            expires_at=now + timedelta(hours=48),
+        )
+        db.add(approval_req)
+
+        if autonomy.escalate_to_human and conv.status not in (
+            ConversationStatus.WAITING_FOR_HUMAN.value,
+            ConversationStatus.RESOLVED.value,
+            ConversationStatus.CLOSED.value,
+        ):
+            prev_status = conv.status
+            conv.status = ConversationStatus.WAITING_FOR_HUMAN.value
+            conv.version += 1
+            db.add(
+                ConversationEvent(
+                    organization_id=organization_id,
+                    conversation_id=conv.id,
+                    actor_user_id=actor_user_id,
+                    event_type="AI_ESCALATED_TO_HUMAN",
+                    from_status=prev_status,
+                    to_status=conv.status,
+                    metadata_json={"reason": autonomy.reason, "injection_detected": gen.injection_detected},
+                )
+            )
+        execution_status = "PENDING_APPROVAL"
+
+    record_audit_event(
+        db,
+        organization_id=organization_id,
+        actor_user_id=actor_user_id,
+        action="ai.reply_suggested",
+        resource_type="conversation",
+        resource_id=str(conv.id),
+        ip_address=ip_address,
+        metadata={
+            "execution_status": execution_status,
+            "autonomy_mode": policy.autonomy_mode,
+            "provider": gen.provider,
+            "injection_detected": gen.injection_detected,
+            "blocked_by_policy": autonomy.blocked_by_policy,
+        },
+    )
+    db.flush()
+    if sent_message is not None:
+        db.refresh(sent_message)
+    if approval_req is not None:
+        db.refresh(approval_req)
+    db.commit()
+
+    return {
+        "execution_status": execution_status,
+        "autonomy_decision": asdict(autonomy),
+        "suggestion": gen.output.model_dump(mode="json"),
+        "provider": gen.provider,
+        "model": gen.model,
+        "injection_detected": gen.injection_detected,
+        "matched_injection_rules": gen.matched_injection_rules,
+        "retrieved_chunks": kb_chunks,
+        "sent_message_id": str(sent_message.id) if sent_message else None,
+        "approval_request_id": str(approval_req.id) if approval_req else None,
+    }
