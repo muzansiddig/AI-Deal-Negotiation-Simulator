@@ -34,15 +34,22 @@ def test_m5_telegram_connect_webhook_security_idempotency_rls_and_persisted_anal
     org_a, headers_a = _register_org("m5-a", "Channel Alpha")
     org_b, headers_b = _register_org("m5-b", "Channel Beta")
 
-    # 1. Capabilities reflect honest status (Telegram READY, WhatsApp/Instagram INTERFACE_ONLY)
+    # 1. Capabilities reflect honest status (Telegram/WhatsApp/Email READY, Instagram INTERFACE_ONLY)
     cap_res = client.get("/api/v1/channels/capabilities", headers=headers_a)
     assert cap_res.status_code == 200
     caps = {c["provider"]: c for c in cap_res.json()}
     assert caps["TELEGRAM"]["implementation_status"] == "PRODUCTION_READY"
-    assert caps["WHATSAPP"]["implementation_status"] == "ADAPTER_INTERFACE_ONLY"
+    assert caps["WHATSAPP"]["implementation_status"] == "PRODUCTION_READY"
+    assert caps["EMAIL"]["implementation_status"] == "PRODUCTION_READY"
     assert caps["INSTAGRAM"]["implementation_status"] == "ADAPTER_INTERFACE_ONLY"
 
-    # Attempting to connect stubbed provider returns clear 422
+    # Attempting to connect stubbed Instagram provider (or WhatsApp with missing credentials) returns 422
+    ig_res = client.post(
+        "/api/v1/channels/accounts",
+        headers=headers_a,
+        json={"provider": "INSTAGRAM", "display_name": "IG Biz", "bot_token": SAMPLE_BOT_TOKEN},
+    )
+    assert ig_res.status_code == 422
     wa_res = client.post(
         "/api/v1/channels/accounts",
         headers=headers_a,

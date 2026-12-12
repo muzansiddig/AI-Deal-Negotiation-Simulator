@@ -77,7 +77,7 @@ def test_outbox_worker_retries_transient_errors_and_dead_letters_permanent_or_ex
     assert "TimeoutError" in (job1.last_error or "")
 
     s2 = execute_single_job_in_memory(job1, handlers=handlers, rng=rng, now=job1.run_after)
-    assert s2 == "COMPLETED"
+    assert s2 == "SUCCEEDED"
     assert job1.attempts == 2
     assert job1.last_error is None
     assert seen_orgs == [org_id, org_id]

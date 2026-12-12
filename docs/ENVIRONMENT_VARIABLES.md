@@ -19,6 +19,8 @@
 | `LOCAL_LLM_BASE_URL` | Optional | unset | OpenAI-compatible local endpoint (e.g., `http://localhost:11434/v1` for Ollama or vLLM) when `LLM_PROVIDER=local`. |
 | `LOCAL_LLM_MODEL` | Optional | `llama3.1:8b` | Local model name for Ollama/vLLM. |
 | `LOCAL_LLM_API_KEY` | Optional | `local` | Optional bearer token for local OpenAI-compatible servers. |
-| `TELEGRAM_LIVE_DELIVERY` | Optional | `false` | Set `true` to dispatch outbound Telegram messages to `api.telegram.org`. When `false`, outbound messages are persisted with mode `OFFLINE_RECORDED`. |
+| `REDIS_URL` | Optional | empty (`redis://redis:6379/0` in Compose) | Redis connection URL for distributed sliding-window rate limiting. Automatically falls back to in-memory rate limiting when unset or unreachable. |
+| `WORKER_POLL_INTERVAL_SECONDS` | Optional | `2.0` | Poll interval in seconds for the standalone `nexa-worker` outbox processor (`python -m app.worker_main`). |
+| `TELEGRAM_LIVE_DELIVERY` | Optional | `false` | Set `true` to dispatch outbound Telegram/WhatsApp/Email messages live. When `false`, outbound messages are persisted with mode `OFFLINE_RECORDED`. |
 | `PUBLIC_WEBHOOK_BASE_URL` | Optional | empty | Public HTTPS origin used to auto-populate `connected_accounts.webhook_url`. |
-| `VITE_API_BASE_URL` | Frontend | `http://localhost:8000/api/v1` | Backend API base URL consumed by the React SPA. |
+| `VITE_API_BASE_URL` | Frontend | `http://localhost:8001` | Backend API base URL consumed by the React SPA. |

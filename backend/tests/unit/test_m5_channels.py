@@ -92,7 +92,10 @@ def test_whatsapp_and_instagram_stubs_honestly_report_interface_only():
     wa = WhatsAppChannelAdapter()
     ig = InstagramChannelAdapter()
 
-    assert wa.capability().implementation_status == "ADAPTER_INTERFACE_ONLY"
-    assert ig.capability().implementation_status == "ADAPTER_INTERFACE_ONLY"
+    # Phase 3 upgraded WhatsApp to real Cloud API implementation (with honest external_blocker_notes)
+    assert wa.capability().implementation_status == "PRODUCTION_READY"
+    assert "Meta Business Account" in wa.capability().external_blocker_notes
     assert wa.send_message(credentials={}, external_chat_id="1", text="hi").delivered is False
+    # Instagram remains honestly marked ADAPTER_INTERFACE_ONLY
+    assert ig.capability().implementation_status == "ADAPTER_INTERFACE_ONLY"
     assert ig.check_health(credentials={}).healthy is False
