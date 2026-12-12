@@ -2,6 +2,7 @@
 backend/.venv/
 backend/__pycache__/
 backend/*.egg-info/
+**/*.egg-info/
 **/__pycache__/
 *.pyc
 .pytest_cache/
