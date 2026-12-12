@@ -110,6 +110,7 @@ export function CustomersPage() {
           />
           <div className="flex gap-2">
             <Select
+              aria-label="Attribute provenance"
               value={attrProv}
               onChange={(e) => setAttrProv(e.target.value as DataProvenance)}
             >

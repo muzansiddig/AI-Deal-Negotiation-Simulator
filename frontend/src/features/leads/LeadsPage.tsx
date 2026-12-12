@@ -82,7 +82,11 @@ export function LeadsPage() {
       <Card className="space-y-3">
         <h2 className="text-sm font-semibold text-white">Qualify &amp; Create Lead</h2>
         <div className="grid gap-3 sm:grid-cols-3">
-          <Select value={customerId} onChange={(e) => setCustomerId(e.target.value)}>
+          <Select
+            aria-label="Lead customer"
+            value={customerId}
+            onChange={(e) => setCustomerId(e.target.value)}
+          >
             <option value="">Select Customer...</option>
             {(customersQuery.data?.items || []).map((c) => (
               <option key={c.id} value={c.id}>
@@ -140,6 +144,7 @@ export function LeadsPage() {
                   Score: {lead.qualification_score}/100
                 </Badge>
                 <Select
+                  aria-label={`Lead status for ${lead.customer_name}`}
                   className="w-40"
                   value={lead.status}
                   onChange={(e) =>

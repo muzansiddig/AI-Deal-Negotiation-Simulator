@@ -166,7 +166,11 @@ export function InboxPage() {
         <Card className="space-y-3">
           <h2 className="text-sm font-semibold text-white">Start New Conversation</h2>
           <div className="grid gap-3 sm:grid-cols-3">
-            <Select value={newCustomerId} onChange={(e) => setNewCustomerId(e.target.value)}>
+            <Select
+              aria-label="Conversation customer"
+              value={newCustomerId}
+              onChange={(e) => setNewCustomerId(e.target.value)}
+            >
               <option value="">Select Customer...</option>
               {(customersQuery.data?.items || []).map((c) => (
                 <option key={c.id} value={c.id}>
@@ -175,6 +179,7 @@ export function InboxPage() {
               ))}
             </Select>
             <Select
+              aria-label="Channel provider"
               value={newProvider}
               onChange={(e) => setNewProvider(e.target.value as ChannelProvider)}
             >
@@ -185,6 +190,7 @@ export function InboxPage() {
               <option value="EMAIL">EMAIL</option>
             </Select>
             <Select
+              aria-label="Conversation priority"
               value={newPriority}
               onChange={(e) => setNewPriority(e.target.value as ConversationPriority)}
             >
@@ -221,7 +227,11 @@ export function InboxPage() {
               value={search}
               onChange={(e) => setSearch(e.target.value)}
             />
-            <Select value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)}>
+            <Select
+              aria-label="Filter conversations by status"
+              value={statusFilter}
+              onChange={(e) => setStatusFilter(e.target.value)}
+            >
               <option value="">All Statuses</option>
               <option value="OPEN">OPEN</option>
               <option value="PENDING">PENDING</option>
@@ -245,7 +255,7 @@ export function InboxPage() {
                   key={c.id}
                   type="button"
                   onClick={() => setSelectedId(c.id)}
-                  className={`w-full rounded-lg border p-3 text-left transition ${
+                  className={`w-full rounded-lg border p-3 text-start transition ${
                     c.id === activeId
                       ? "border-indigo-500 bg-indigo-600/15"
                       : "border-slate-800 bg-slate-950/60 hover:border-slate-700"
@@ -315,8 +325,8 @@ export function InboxPage() {
                       m.message_type === "INTERNAL_NOTE"
                         ? "mx-auto border-amber-500/40 bg-amber-500/10 text-amber-100"
                         : m.sender_type === "CUSTOMER"
-                          ? "mr-auto border-slate-700 bg-slate-900 text-slate-100"
-                          : "ml-auto border-indigo-500/40 bg-indigo-600/20 text-indigo-50"
+                          ? "me-auto border-slate-700 bg-slate-900 text-slate-100"
+                          : "ms-auto border-indigo-500/40 bg-indigo-600/20 text-indigo-50"
                     }`}
                   >
                     <div className="mb-1 flex items-center justify-between gap-3 text-[11px] text-slate-400">

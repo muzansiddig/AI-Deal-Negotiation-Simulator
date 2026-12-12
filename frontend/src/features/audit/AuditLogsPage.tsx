@@ -45,7 +45,7 @@ export function AuditLogsPage() {
       {query.error && <Alert variant="error" message={(query.error as Error).message} />}
 
       <Card className="overflow-x-auto p-0">
-        <table className="w-full text-left text-sm">
+        <table className="w-full text-start text-sm">
           <thead className="border-b border-slate-800 bg-slate-900 text-xs text-slate-400">
             <tr>
               <th className="px-4 py-3">Timestamp</th>

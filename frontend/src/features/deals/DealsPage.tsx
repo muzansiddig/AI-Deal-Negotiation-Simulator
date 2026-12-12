@@ -143,7 +143,11 @@ export function DealsPage() {
           Create Multi-Issue Deal (Price 60% + Payment Terms 25% + Delivery Threshold 15%)
         </h2>
         <div className="grid gap-3 sm:grid-cols-3">
-          <Select value={customerId} onChange={(e) => setCustomerId(e.target.value)}>
+          <Select
+            aria-label="Deal customer"
+            value={customerId}
+            onChange={(e) => setCustomerId(e.target.value)}
+          >
             <option value="">Select Customer *</option>
             {(customersQuery.data?.items || []).map((c) => (
               <option key={c.id} value={c.id}>
@@ -156,7 +160,11 @@ export function DealsPage() {
             value={title}
             onChange={(e) => setTitle(e.target.value)}
           />
-          <Select value={ourRole} onChange={(e) => setOurRole(e.target.value as DealRole)}>
+          <Select
+            aria-label="Negotiation role"
+            value={ourRole}
+            onChange={(e) => setOurRole(e.target.value as DealRole)}
+          >
             <option value="SELLER">Role: SELLER</option>
             <option value="BUYER">Role: BUYER</option>
           </Select>
@@ -164,28 +172,44 @@ export function DealsPage() {
 
         <div className="grid gap-3 sm:grid-cols-4">
           <div>
-            <label className="mb-1 block text-xs text-slate-400">Target Price</label>
-            <Input type="number" value={priceTarget} onChange={(e) => setPriceTarget(e.target.value)} />
+            <label htmlFor="deal-price-target" className="mb-1 block text-xs text-slate-400">
+              Target Price
+            </label>
+            <Input
+              id="deal-price-target"
+              type="number"
+              value={priceTarget}
+              onChange={(e) => setPriceTarget(e.target.value)}
+            />
           </div>
           <div>
-            <label className="mb-1 block text-xs text-slate-400">Reservation / Hard Bound</label>
+            <label htmlFor="deal-price-res" className="mb-1 block text-xs text-slate-400">
+              Reservation / Hard Bound
+            </label>
             <Input
+              id="deal-price-res"
               type="number"
               value={priceReservation}
               onChange={(e) => setPriceReservation(e.target.value)}
             />
           </div>
           <div>
-            <label className="mb-1 block text-xs text-slate-400">Target Delivery (Days)</label>
+            <label htmlFor="deal-deliv-target" className="mb-1 block text-xs text-slate-400">
+              Target Delivery (Days)
+            </label>
             <Input
+              id="deal-deliv-target"
               type="number"
               value={deliveryTarget}
               onChange={(e) => setDeliveryTarget(e.target.value)}
             />
           </div>
           <div>
-            <label className="mb-1 block text-xs text-slate-400">Max Delivery Threshold</label>
+            <label htmlFor="deal-deliv-res" className="mb-1 block text-xs text-slate-400">
+              Max Delivery Threshold
+            </label>
             <Input
+              id="deal-deliv-res"
               type="number"
               value={deliveryReservation}
               onChange={(e) => setDeliveryReservation(e.target.value)}

@@ -76,7 +76,11 @@ export function KnowledgeBasePage() {
             value={title}
             onChange={(e) => setTitle(e.target.value)}
           />
-          <Select value={sourceType} onChange={(e) => setSourceType(e.target.value)}>
+          <Select
+            aria-label="Knowledge document source type"
+            value={sourceType}
+            onChange={(e) => setSourceType(e.target.value)}
+          >
             <option value="MANUAL">MANUAL</option>
             <option value="TXT">TXT</option>
             <option value="CSV">CSV</option>

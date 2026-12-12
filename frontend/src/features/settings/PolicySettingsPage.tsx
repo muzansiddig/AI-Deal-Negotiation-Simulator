@@ -120,7 +120,11 @@ export function PolicySettingsPage() {
             <label className="mb-1 block text-xs font-medium text-slate-300">
               AI Autonomy Mode
             </label>
-            <Select disabled={!canUpdate} {...form.register("autonomy_mode")}>
+            <Select
+              aria-label="Autonomy mode"
+              disabled={!canUpdate}
+              {...form.register("autonomy_mode")}
+            >
               <option value="COPILOT">COPILOT (AI proposes, human sends)</option>
               <option value="SUPERVISED_AUTONOMY">
                 SUPERVISED_AUTONOMY (Low-risk auto, negotiations require approval)

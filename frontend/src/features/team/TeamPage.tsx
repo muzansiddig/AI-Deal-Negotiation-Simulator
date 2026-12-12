@@ -142,6 +142,7 @@ export function TeamPage() {
                   </div>
                   {canManage ? (
                     <Select
+                      aria-label={`Role for ${m.full_name}`}
                       className="w-40"
                       value={m.role}
                       onChange={(e) =>
@@ -180,7 +181,7 @@ export function TeamPage() {
                 </div>
                 <div>
                   <label className="mb-1 block text-xs text-slate-300">Role</label>
-                  <Select {...inviteForm.register("role")}>
+                  <Select aria-label="Invitation role" {...inviteForm.register("role")}>
                     {ROLES.map((r) => (
                       <option key={r} value={r}>
                         {r}
