@@ -1,4 +1,9 @@
-"""Deterministic 1,000-case curated B2B procurement negotiation benchmark generator.
+"""Deterministic 1,000-case SYNTHETIC REGRESSION TEST generator for B2B procurement extraction.
+
+IMPORTANT: This dataset is a SYNTHETIC REGRESSION SUITE only — it verifies deterministic
+invariants, schema stability, arithmetic checks, and prompt-injection defenses across code
+changes. It is NOT real-world extraction accuracy evidence. For real/realistic messy AR/EN
+evaluation across email, PDF, and WhatsApp, see `tests/ai_eval/real_corpus/`.
 
 Exact distribution:
 - 150 clear_offer
@@ -17,7 +22,8 @@ from decimal import Decimal
 import random
 from typing import Any
 
-DATASET_VERSION = "b2b-neg-bench-v1.0"
+SUITE_TYPE = "SYNTHETIC_REGRESSION_TEST"
+DATASET_VERSION = "b2b-neg-regression-v1.0"
 SEED = 20261212
 
 PRODUCTS = [
