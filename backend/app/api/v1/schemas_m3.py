@@ -3,7 +3,7 @@ from decimal import Decimal
 from typing import Any
 from uuid import UUID
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 from app.domain.negotiation.models import (
     DealRole,
@@ -53,6 +53,14 @@ class DealCreateRequest(BaseModel):
     our_role: DealRole = DealRole.SELLER
     currency: str = Field(default="USD", min_length=3, max_length=8)
     issues: list[DealIssueCreateSchema] = Field(min_length=1)
+
+    @field_validator("title")
+    @classmethod
+    def _non_blank_title(cls, v: str) -> str:
+        stripped = v.strip()
+        if len(stripped) < 2:
+            raise ValueError("Deal title must contain at least 2 non-whitespace characters.")
+        return stripped
 
 
 class DealResponse(BaseModel):

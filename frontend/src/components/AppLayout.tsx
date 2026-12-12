@@ -30,7 +30,7 @@ export function AppLayout({ children }: { children: ReactNode }) {
   const queryClient = useQueryClient();
   const { t, i18n } = useTranslation();
   const currentLang: SupportedLanguage = i18n.language === "ar" ? "ar" : "en";
-  const { user, organizations, activeOrganizationId, setActiveOrganizationId, clearSession } =
+  const { user, organizations, activeOrganizationId, refreshToken, setActiveOrganizationId, clearSession } =
     useAuthStore();
 
   const { data: orgDetail } = useQuery({
@@ -46,7 +46,17 @@ export function AppLayout({ children }: { children: ReactNode }) {
     queryClient.invalidateQueries();
   };
 
-  const handleSignOut = () => {
+  const handleSignOut = async () => {
+    if (refreshToken) {
+      try {
+        await apiRequest("/auth/logout", {
+          method: "POST",
+          body: JSON.stringify({ refresh_token: refreshToken }),
+        });
+      } catch {
+        // Always proceed with local sign-out even if network/token already expired
+      }
+    }
     clearSession();
     queryClient.clear();
     navigate("/auth");
@@ -165,7 +175,7 @@ export function AppLayout({ children }: { children: ReactNode }) {
         </div>
       </aside>
 
-      <main className="p-6 md:p-8">{children}</main>
+      <main className="min-w-0 p-6 md:p-8">{children}</main>
     </div>
   );
 }

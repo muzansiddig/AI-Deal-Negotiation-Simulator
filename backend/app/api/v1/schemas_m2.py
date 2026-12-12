@@ -3,7 +3,7 @@ from decimal import Decimal
 from typing import Any
 from uuid import UUID
 
-from pydantic import BaseModel, EmailStr, Field
+from pydantic import BaseModel, EmailStr, Field, field_validator
 
 from app.domain.conversations.state_machine import (
     ChannelProvider,
@@ -47,6 +47,14 @@ class CustomerCreateRequest(BaseModel):
     tags: list[str] = Field(default_factory=list)
     notes: str = ""
 
+    @field_validator("display_name")
+    @classmethod
+    def _non_blank_display_name(cls, v: str) -> str:
+        stripped = v.strip()
+        if not stripped:
+            raise ValueError("display_name must not be blank.")
+        return stripped
+
 
 class CustomerUpdateRequest(BaseModel):
     display_name: str | None = Field(default=None, min_length=1, max_length=200)
@@ -59,6 +67,16 @@ class CustomerUpdateRequest(BaseModel):
     objections: list[str] | None = None
     tags: list[str] | None = None
     notes: str | None = None
+
+    @field_validator("display_name")
+    @classmethod
+    def _non_blank_optional_display_name(cls, v: str | None) -> str | None:
+        if v is None:
+            return None
+        stripped = v.strip()
+        if not stripped:
+            raise ValueError("display_name must not be blank.")
+        return stripped
 
 
 class CustomerResponse(BaseModel):
@@ -102,6 +120,14 @@ class MessageCreateRequest(BaseModel):
     sender_type: str = Field(default="HUMAN_AGENT", pattern="^(CUSTOMER|HUMAN_AGENT)$")
     message_type: str = Field(default="TEXT", pattern="^(TEXT|INTERNAL_NOTE)$")
     external_message_id: str | None = Field(default=None, max_length=200)
+
+    @field_validator("content")
+    @classmethod
+    def _non_blank_content(cls, v: str) -> str:
+        stripped = v.strip()
+        if not stripped:
+            raise ValueError("Message content must not be blank.")
+        return stripped
 
 
 class ConversationStatusUpdateRequest(BaseModel):
@@ -169,11 +195,14 @@ class PaginatedConversationsResponse(BaseModel):
 
 
 # ---------- LEADS ----------
+MAX_LEAD_ESTIMATED_VALUE = Decimal("999999999999.99")
+
+
 class LeadCreateRequest(BaseModel):
     customer_id: UUID
     conversation_id: UUID | None = None
     source: str = Field(default="INBOX", max_length=64)
-    estimated_value: Decimal = Field(default=Decimal("0"), ge=0)
+    estimated_value: Decimal = Field(default=Decimal("0"), ge=0, le=MAX_LEAD_ESTIMATED_VALUE)
     currency: str = Field(default="USD", min_length=3, max_length=8)
     expected_close_date: date | None = None
     has_confirmed_budget: bool = False
@@ -185,7 +214,7 @@ class LeadCreateRequest(BaseModel):
 
 class LeadUpdateRequest(BaseModel):
     status: LeadStatus | None = None
-    estimated_value: Decimal | None = Field(default=None, ge=0)
+    estimated_value: Decimal | None = Field(default=None, ge=0, le=MAX_LEAD_ESTIMATED_VALUE)
     expected_close_date: date | None = None
     has_confirmed_budget: bool | None = None
     is_decision_maker: bool | None = None

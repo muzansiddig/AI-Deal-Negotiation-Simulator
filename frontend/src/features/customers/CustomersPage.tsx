@@ -156,7 +156,10 @@ export function CustomersPage() {
                             : "default"
                       }
                     >
-                      {entry.provenance} ({Math.round(entry.confidence * 100)}%)
+                      {entry.provenance}
+                      {typeof entry.confidence === "number" && Number.isFinite(entry.confidence)
+                        ? ` (${Math.round(entry.confidence * 100)}%)`
+                        : ""}
                     </Badge>
                   </div>
                 ))}

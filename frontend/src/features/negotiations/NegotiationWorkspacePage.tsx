@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { useParams } from "react-router-dom";
+import { Link, useParams } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import { apiRequest } from "@/lib/apiClient";
@@ -23,6 +23,7 @@ export function NegotiationWorkspacePage() {
     queryKey: ["negotiation-workspace", orgId, sessionId],
     queryFn: () => apiRequest<NegotiationWorkspaceData>(`/negotiations/${sessionId}`),
     enabled: Boolean(orgId) && Boolean(sessionId),
+    retry: false,
   });
 
   useEffect(() => {
@@ -86,8 +87,22 @@ export function NegotiationWorkspacePage() {
     onError: (err) => setFeedback({ type: "error", text: (err as Error).message }),
   });
 
-  if (wsQuery.isLoading) return <p className="text-sm text-slate-400">Loading negotiation workspace...</p>;
-  if (wsQuery.error) return <Alert variant="error" message={(wsQuery.error as Error).message} />;
+  if (wsQuery.error) {
+    return (
+      <div className="space-y-4">
+        <Alert variant="error" message={(wsQuery.error as Error).message} />
+        <Link
+          to="/deals"
+          className="inline-flex items-center rounded-lg border border-slate-700 bg-slate-900 px-3 py-2 text-xs font-medium text-slate-200 hover:bg-slate-800"
+        >
+          Back to Deals Pipeline
+        </Link>
+      </div>
+    );
+  }
+  if (wsQuery.isLoading || !wsQuery.data) {
+    return <p className="text-sm text-slate-400">Loading negotiation workspace...</p>;
+  }
 
   const { session, deal, rounds, zopa, strategies, evaluation } = wsQuery.data!;
   const isTerminal = ["ACCEPTED", "REJECTED", "DEADLOCK", "EXPIRED", "CANCELLED"].includes(session.state);

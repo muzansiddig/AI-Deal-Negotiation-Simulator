@@ -109,6 +109,7 @@ export function AuthPage() {
             onClick={() => {
               setMode("register");
               setErrorMsg(null);
+              loginForm.reset();
             }}
           >
             {t("auth.registerCompany")}
@@ -119,6 +120,7 @@ export function AuthPage() {
             onClick={() => {
               setMode("login");
               setErrorMsg(null);
+              registerForm.reset();
             }}
           >
             {t("auth.signIn")}
@@ -128,7 +130,7 @@ export function AuthPage() {
         {errorMsg && <Alert variant="error" message={errorMsg} />}
 
         {mode === "register" ? (
-          <form onSubmit={registerForm.handleSubmit(onRegister)} className="space-y-3.5">
+          <form key="register-form" onSubmit={registerForm.handleSubmit(onRegister)} className="space-y-3.5">
             <div>
               <label htmlFor="reg-org" className="mb-1 block text-xs font-medium text-slate-300">
                 {t("auth.companyName")}
@@ -198,7 +200,7 @@ export function AuthPage() {
             </Button>
           </form>
         ) : (
-          <form onSubmit={loginForm.handleSubmit(onLogin)} className="space-y-3.5">
+          <form key="login-form" onSubmit={loginForm.handleSubmit(onLogin)} className="space-y-3.5">
             <div>
               <label htmlFor="login-email" className="mb-1 block text-xs font-medium text-slate-300">
                 {t("auth.email")}
