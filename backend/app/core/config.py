@@ -41,8 +41,10 @@ class Settings(BaseSettings):
 
     telegram_live_delivery: bool = Field(default=False, alias="TELEGRAM_LIVE_DELIVERY")
     public_webhook_base_url: str = Field(default="", alias="PUBLIC_WEBHOOK_BASE_URL")
-    max_request_body_bytes: int = Field(default=1_048_576, alias="MAX_REQUEST_BODY_BYTES")
+    max_request_body_bytes: int = Field(default=6_291_456, alias="MAX_REQUEST_BODY_BYTES")
     rate_limit_enabled: bool = Field(default=True, alias="RATE_LIMIT_ENABLED")
+    redis_url: str = Field(default="", alias="REDIS_URL")
+    worker_poll_interval_seconds: float = Field(default=2.0, alias="WORKER_POLL_INTERVAL_SECONDS")
 
     @property
     def cors_origin_list(self) -> list[str]:

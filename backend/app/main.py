@@ -18,7 +18,7 @@ configure_logging()
 logger = logging.getLogger("nexanegotiation.http")
 settings = get_settings()
 settings.validate_production_security()
-rate_limiter = SlidingWindowRateLimiter()
+rate_limiter = SlidingWindowRateLimiter(redis_url=settings.redis_url or None)
 
 app = FastAPI(
     title=settings.app_name,
@@ -103,6 +103,7 @@ def health_check() -> dict:
     return {
         "status": "ok" if db_ok else "degraded",
         "database": "connected" if db_ok else "unreachable",
+        "rate_limiter": rate_limiter.backend_mode,
         "environment": settings.app_env,
         "request_id": request_id_ctx.get(),
     }

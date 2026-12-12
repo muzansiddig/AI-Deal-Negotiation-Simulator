@@ -64,7 +64,7 @@ def process_pending_jobs_batch(
         ).all()
     )
 
-    counts = {"COMPLETED": 0, "PENDING": 0, "DEAD_LETTER": 0}
+    counts = {"SUCCEEDED": 0, "PENDING": 0, "DEAD_LETTER": 0}
     for job in jobs:
         final_status = execute_single_job_in_memory(
             job,
@@ -77,5 +77,9 @@ def process_pending_jobs_batch(
         )
         counts[final_status] = counts.get(final_status, 0) + 1
 
+    # Re-bind tenant RLS context to flush updated job statuses cleanly before commit
+    set_db_tenant_context(db, organization_id=organization_id)
+    db.flush()
     db.commit()
+    clear_db_tenant_context(db)
     return counts

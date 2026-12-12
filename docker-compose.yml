@@ -17,6 +17,18 @@ services:
       timeout: 3s
       retries: 10
 
+  redis:
+    image: redis:7-alpine
+    container_name: nexa-redis
+    command: ["redis-server", "--save", "", "--appendonly", "no"]
+    ports:
+      - "6380:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
   backend:
     build:
       context: ./backend
@@ -27,10 +39,13 @@ services:
     depends_on:
       postgres:
         condition: service_healthy
+      redis:
+        condition: service_healthy
     environment:
       APP_ENV: development
       DATABASE_URL: postgresql+psycopg://nexa_app:nexa_app_dev_password@postgres:5432/nexanegotiation
       MIGRATION_DATABASE_URL: postgresql+psycopg://nexa_admin:nexa_admin_dev_password@postgres:5432/nexanegotiation
+      REDIS_URL: redis://redis:6379/0
       JWT_SECRET_KEY: dev-only-change-in-production-min-32-chars-secret
       CREDENTIALS_ENCRYPTION_KEY: dev-only-change-in-production-key
       CORS_ORIGINS: http://localhost:5173,http://127.0.0.1:5173,http://localhost:3000
@@ -38,6 +53,35 @@ services:
       - "8001:8000"
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/v1/health')"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  worker:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+      target: runtime
+    container_name: nexa-worker
+    restart: unless-stopped
+    command: ["python", "-m", "app.worker_main"]
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      backend:
+        condition: service_healthy
+    environment:
+      APP_ENV: development
+      DATABASE_URL: postgresql+psycopg://nexa_app:nexa_app_dev_password@postgres:5432/nexanegotiation
+      MIGRATION_DATABASE_URL: postgresql+psycopg://nexa_admin:nexa_admin_dev_password@postgres:5432/nexanegotiation
+      REDIS_URL: redis://redis:6379/0
+      JWT_SECRET_KEY: dev-only-change-in-production-min-32-chars-secret
+      CREDENTIALS_ENCRYPTION_KEY: dev-only-change-in-production-key
+      WORKER_POLL_INTERVAL_SECONDS: "2"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import os, time, sys; p='/tmp/worker_heartbeat'; sys.exit(0 if os.path.exists(p) and (time.time() - os.path.getmtime(p)) < 30 else 1)"]
       interval: 10s
       timeout: 5s
       retries: 5

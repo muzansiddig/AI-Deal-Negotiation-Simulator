@@ -74,7 +74,7 @@ def execute_single_job_in_memory(
         if db is not None and set_tenant_fn is not None:
             set_tenant_fn(db, job.organization_id)
         handler(db, job.organization_id, dict(job.payload_json or {}))
-        job.status = "COMPLETED"
+        job.status = "SUCCEEDED"
         job.last_error = None
         return job.status
     except Exception as exc:
