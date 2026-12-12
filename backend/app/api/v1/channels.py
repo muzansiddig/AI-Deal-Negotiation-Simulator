@@ -1,8 +1,10 @@
 from datetime import datetime
+import json
 from typing import Any
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, Header, Query, status
+from fastapi import APIRouter, Depends, Header, Query, Request, status
+from fastapi.responses import PlainTextResponse
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
@@ -11,11 +13,15 @@ from app.application.channel_service import (
     check_channel_account_health,
     connect_channel_account,
     disconnect_channel_account,
+    ingest_email_webhook,
     ingest_telegram_webhook,
+    ingest_whatsapp_webhook,
     list_channel_capabilities,
     list_connected_accounts,
     send_channel_outbound_message,
+    verify_whatsapp_webhook_handshake,
 )
+from app.core.errors import ValidationDomainError
 from app.core.rbac import Permission
 from app.infrastructure.db.session import get_db
 
@@ -35,6 +41,7 @@ class ConnectChannelRequest(BaseModel):
     provider: str = Field(default="TELEGRAM", min_length=3, max_length=32)
     display_name: str = Field(min_length=2, max_length=160)
     bot_token: str | None = Field(default=None, min_length=10, max_length=200)
+    credentials: dict[str, Any] | None = None
     webhook_url: str | None = Field(default=None, max_length=500)
 
 
@@ -82,6 +89,7 @@ class OutboundSendResponse(BaseModel):
 
 
 def _to_account_response(acc: Any) -> ConnectedAccountResponse:
+    path_prefix = acc.provider.lower()
     return ConnectedAccountResponse(
         id=acc.id,
         organization_id=acc.organization_id,
@@ -90,7 +98,7 @@ def _to_account_response(acc: Any) -> ConnectedAccountResponse:
         external_account_id=acc.external_account_id,
         status=acc.status,
         webhook_url=acc.webhook_url,
-        webhook_endpoint_path=f"/api/v1/webhooks/telegram/{acc.id}",
+        webhook_endpoint_path=f"/api/v1/webhooks/{path_prefix}/{acc.id}",
         last_health_check_at=acc.last_health_check_at,
         last_error=acc.last_error,
         created_at=acc.created_at,
@@ -138,6 +146,7 @@ def post_connect_account(
         provider=payload.provider,
         display_name=payload.display_name,
         bot_token=payload.bot_token,
+        credentials=payload.credentials,
         webhook_url=payload.webhook_url,
         ip_address=ctx.ip_address,
     )
@@ -225,5 +234,59 @@ def receive_telegram_webhook(
         db,
         account_id=account_id,
         secret_token=x_telegram_bot_api_secret_token,
+        payload=payload,
+    )
+
+
+@router.get("/webhooks/whatsapp/{account_id}", response_class=PlainTextResponse)
+def verify_whatsapp_webhook(
+    account_id: UUID,
+    hub_mode: str | None = Query(default=None, alias="hub.mode"),
+    hub_verify_token: str | None = Query(default=None, alias="hub.verify_token"),
+    hub_challenge: str | None = Query(default=None, alias="hub.challenge"),
+    db: Session = Depends(get_db),
+) -> str:
+    return verify_whatsapp_webhook_handshake(
+        db,
+        account_id=account_id,
+        hub_mode=hub_mode,
+        hub_verify_token=hub_verify_token,
+        hub_challenge=hub_challenge,
+    )
+
+
+@router.post("/webhooks/whatsapp/{account_id}")
+async def receive_whatsapp_webhook(
+    account_id: UUID,
+    request: Request,
+    x_hub_signature_256: str | None = Header(default=None, alias="X-Hub-Signature-256"),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    raw_body = await request.body()
+    try:
+        payload = json.loads(raw_body.decode("utf-8"))
+    except Exception as exc:
+        raise ValidationDomainError(f"Malformed JSON in WhatsApp webhook payload: {exc}") from exc
+
+    return ingest_whatsapp_webhook(
+        db,
+        account_id=account_id,
+        raw_body=raw_body,
+        signature_header=x_hub_signature_256,
+        payload=payload,
+    )
+
+
+@router.post("/webhooks/email/{account_id}")
+def receive_email_webhook(
+    account_id: UUID,
+    payload: dict[str, Any],
+    x_webhook_secret: str | None = Header(default=None, alias="X-Webhook-Secret"),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    return ingest_email_webhook(
+        db,
+        account_id=account_id,
+        secret_token=x_webhook_secret,
         payload=payload,
     )

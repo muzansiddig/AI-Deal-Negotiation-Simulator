@@ -24,16 +24,23 @@ from app.infrastructure.db.session import set_db_tenant_context
 from app.infrastructure.integrations import (
     ChannelAdapter,
     ChannelCapability,
+    EmailChannelAdapter,
     HealthCheckResult,
     InstagramChannelAdapter,
+    NormalizedInboundMessage,
     OutboundSendResult,
     TelegramChannelAdapter,
     WhatsAppChannelAdapter,
+)
+from app.infrastructure.integrations.whatsapp import (
+    verify_whatsapp_hub_challenge,
+    verify_whatsapp_signature,
 )
 
 ADAPTERS: dict[str, ChannelAdapter] = {
     "TELEGRAM": TelegramChannelAdapter(),
     "WHATSAPP": WhatsAppChannelAdapter(),
+    "EMAIL": EmailChannelAdapter(),
     "INSTAGRAM": InstagramChannelAdapter(),
 }
 
@@ -68,6 +75,7 @@ def connect_channel_account(
     provider: str,
     display_name: str,
     bot_token: str | None = None,
+    credentials: dict[str, Any] | None = None,
     webhook_url: str | None = None,
     ip_address: str | None = None,
 ) -> tuple[ConnectedAccount, str]:
@@ -78,15 +86,31 @@ def connect_channel_account(
             f"Provider {cap.provider} is {cap.implementation_status}: {cap.external_blocker_notes}"
         )
 
-    if not bot_token:
-        raise ValidationDomainError("bot_token is required to connect a Telegram bot account.")
-
-    validated_token = TelegramChannelAdapter.validate_bot_token_format(bot_token)
-    bot_id_prefix = validated_token.split(":", 1)[0]
+    raw_creds = dict(credentials or {})
+    if cap.provider == "TELEGRAM":
+        token_value = bot_token or raw_creds.get("bot_token")
+        if not token_value:
+            raise ValidationDomainError("bot_token is required to connect a Telegram bot account.")
+        validated_token = TelegramChannelAdapter.validate_bot_token_format(str(token_value))
+        external_account_id = validated_token.split(":", 1)[0]
+        stored_creds: dict[str, Any] = {"bot_token": validated_token}
+        webhook_path_prefix = "telegram"
+    elif cap.provider == "WHATSAPP":
+        validated_wa = WhatsAppChannelAdapter.validate_credentials(raw_creds)
+        external_account_id = validated_wa["phone_number_id"]
+        stored_creds = validated_wa
+        webhook_path_prefix = "whatsapp"
+    elif cap.provider == "EMAIL":
+        validated_email = EmailChannelAdapter.validate_credentials(raw_creds)
+        external_account_id = validated_email["email_address"]
+        stored_creds = validated_email
+        webhook_path_prefix = "email"
+    else:
+        raise ValidationDomainError(f"Unsupported provider connection flow: {cap.provider}")
 
     webhook_secret = generate_opaque_token(24)
     webhook_secret_hash = hash_opaque_token(webhook_secret)
-    encrypted_creds = encrypt_secret(json.dumps({"bot_token": validated_token}))
+    encrypted_creds = encrypt_secret(json.dumps(stored_creds))
 
     settings = get_settings()
     now = datetime.now(timezone.utc)
@@ -94,7 +118,7 @@ def connect_channel_account(
         organization_id=organization_id,
         provider=cap.provider,
         display_name=display_name.strip(),
-        external_account_id=bot_id_prefix,
+        external_account_id=external_account_id,
         status="CONNECTED",
         credentials_encrypted=encrypted_creds,
         webhook_secret_hash=webhook_secret_hash,
@@ -108,7 +132,7 @@ def connect_channel_account(
 
     if not account.webhook_url and settings.public_webhook_base_url:
         base = settings.public_webhook_base_url.rstrip("/")
-        account.webhook_url = f"{base}/api/v1/webhooks/telegram/{account.id}"
+        account.webhook_url = f"{base}/api/v1/webhooks/{webhook_path_prefix}/{account.id}"
 
     record_audit_event(
         db,
@@ -117,7 +141,11 @@ def connect_channel_account(
         action="channel.connected",
         resource_type="connected_account",
         resource_id=str(account.id),
-        metadata={"provider": cap.provider, "display_name": account.display_name, "bot_id": bot_id_prefix},
+        metadata={
+            "provider": cap.provider,
+            "display_name": account.display_name,
+            "external_account_id": external_account_id,
+        },
         ip_address=ip_address,
     )
     db.flush()
@@ -211,37 +239,15 @@ def disconnect_channel_account(
     return account
 
 
-def ingest_telegram_webhook(
+def _upsert_inbound_normalized_message(
     db: Session,
     *,
+    resolved_org_id: UUID,
     account_id: UUID,
-    secret_token: str | None,
-    payload: dict[str, Any],
-    adapter_override: TelegramChannelAdapter | None = None,
+    normalized: NormalizedInboundMessage,
 ) -> dict[str, Any]:
-    """Authenticate webhook via SECURITY DEFINER hash check, bind tenant RLS, deduplicate, and upsert CRM/Inbox."""
-    if not secret_token or not secret_token.strip():
-        raise UnauthorizedError("Missing X-Telegram-Bot-Api-Secret-Token header.")
-
-    secret_hash = hash_opaque_token(secret_token.strip())
-    org_id = db.scalar(
-        text("SELECT resolve_webhook_account(:aid, :shash)"),
-        {"aid": str(account_id), "shash": secret_hash},
-    )
-    if org_id is None:
-        raise UnauthorizedError("Invalid webhook credentials or disconnected channel account.")
-
-    resolved_org_id = org_id if isinstance(org_id, UUID) else UUID(str(org_id))
-
-    # Bind transaction-scoped PostgreSQL RLS strictly to the authenticated tenant
-    set_db_tenant_context(db, organization_id=resolved_org_id)
-
-    adapter = adapter_override or TelegramChannelAdapter()
-    normalized = adapter.parse_inbound_webhook(payload)
-    if normalized is None:
-        return {"status": "ignored_non_text_update", "duplicate": False, "conversation_id": None, "message_id": None}
-
-    # Check idempotency ledger before writing CRM/Inbox records
+    """Shared RLS-bound idempotent ingestion pipeline for Telegram, WhatsApp, and Email."""
+    provider = normalized.provider.upper()
     existing_event = db.scalar(
         select(WebhookEvent).where(
             WebhookEvent.connected_account_id == account_id,
@@ -257,11 +263,10 @@ def ingest_telegram_webhook(
             "message_id": None,
         }
 
-    # Record webhook event with unique constraint enforcement
     event = WebhookEvent(
         organization_id=resolved_org_id,
         connected_account_id=account_id,
-        provider="TELEGRAM",
+        provider=provider,
         external_event_id=normalized.external_event_id,
         status="PROCESSED",
         payload_summary_json={
@@ -288,17 +293,21 @@ def ingest_telegram_webhook(
     identity = db.scalar(
         select(CustomerIdentity).where(
             CustomerIdentity.organization_id == resolved_org_id,
-            CustomerIdentity.provider == "TELEGRAM",
+            CustomerIdentity.provider == provider,
             CustomerIdentity.external_sender_id == normalized.external_sender_id,
         )
     )
+    provider_tag = provider.lower()
+    chat_meta_key = f"{provider_tag}_chat_id"
     if identity is None:
         customer = Customer(
             organization_id=resolved_org_id,
             display_name=normalized.sender_display_name,
-            tags_json=["telegram"],
+            email=normalized.external_sender_id if provider == "EMAIL" else None,
+            phone=normalized.external_sender_id if provider == "WHATSAPP" else None,
+            tags_json=[provider_tag],
             attributes_json={
-                "telegram_chat_id": {
+                chat_meta_key: {
                     "value": normalized.external_chat_id,
                     "provenance": "SYSTEM_DERIVED",
                 }
@@ -307,13 +316,18 @@ def ingest_telegram_webhook(
         db.add(customer)
         db.flush()
 
+        display_handle = (
+            f"@{normalized.sender_username}"
+            if provider == "TELEGRAM" and normalized.sender_username
+            else normalized.sender_username
+        )
         identity = CustomerIdentity(
             organization_id=resolved_org_id,
             customer_id=customer.id,
-            provider="TELEGRAM",
+            provider=provider,
             external_sender_id=normalized.external_sender_id,
-            display_handle=f"@{normalized.sender_username}" if normalized.sender_username else None,
-            metadata_json={"telegram_chat_id": normalized.external_chat_id},
+            display_handle=display_handle,
+            metadata_json={chat_meta_key: normalized.external_chat_id},
         )
         db.add(identity)
         db.flush()
@@ -322,30 +336,75 @@ def ingest_telegram_webhook(
             select(Customer).where(Customer.id == identity.customer_id, Customer.organization_id == resolved_org_id)
         )
         assert customer is not None
-        if identity.metadata_json.get("telegram_chat_id") != normalized.external_chat_id:
-            identity.metadata_json = {**identity.metadata_json, "telegram_chat_id": normalized.external_chat_id}
+        if identity.metadata_json.get(chat_meta_key) != normalized.external_chat_id:
+            identity.metadata_json = {**identity.metadata_json, chat_meta_key: normalized.external_chat_id}
 
-    # Find active Telegram conversation for this customer, or open a new one
+    # Conversation lookup & Email RFC-5322 threading
     now = datetime.now(timezone.utc)
-    conv = db.scalar(
-        select(Conversation)
-        .where(
-            Conversation.organization_id == resolved_org_id,
-            Conversation.customer_id == customer.id,
-            Conversation.provider == "TELEGRAM",
-            Conversation.status.in_(["NEW", "OPEN", "PENDING_CUSTOMER", "PENDING_APPROVAL"]),
+    conv: Conversation | None = None
+    thread_key = normalized.raw_metadata.get("email_thread_key") if provider == "EMAIL" else None
+
+    if provider == "EMAIL" and thread_key:
+        # 1. Match existing EMAIL conversation tagged with this RFC-5322 root thread key
+        candidate_convs = list(
+            db.scalars(
+                select(Conversation)
+                .where(
+                    Conversation.organization_id == resolved_org_id,
+                    Conversation.customer_id == customer.id,
+                    Conversation.provider == "EMAIL",
+                )
+                .order_by(Conversation.last_message_at.desc())
+            ).all()
         )
-        .order_by(Conversation.last_message_at.desc())
-    )
+        for c in candidate_convs:
+            if thread_key in (c.tags_json or []):
+                conv = c
+                break
+        # 2. Fallback: match by In-Reply-To Message-ID in existing messages (handles multi-hop replies without References)
+        in_reply_to = normalized.raw_metadata.get("in_reply_to")
+        if conv is None and in_reply_to:
+            parent_msg = db.scalar(
+                select(Message).where(
+                    Message.organization_id == resolved_org_id,
+                    Message.external_message_id == in_reply_to,
+                )
+            )
+            if parent_msg is not None:
+                conv = db.scalar(
+                    select(Conversation).where(
+                        Conversation.id == parent_msg.conversation_id,
+                        Conversation.organization_id == resolved_org_id,
+                    )
+                )
+    else:
+        conv = db.scalar(
+            select(Conversation)
+            .where(
+                Conversation.organization_id == resolved_org_id,
+                Conversation.customer_id == customer.id,
+                Conversation.provider == provider,
+                Conversation.status.in_(["OPEN", "PENDING", "WAITING_FOR_CUSTOMER", "WAITING_FOR_HUMAN"]),
+            )
+            .order_by(Conversation.last_message_at.desc())
+        )
+
     if conv is None:
+        subject = (
+            str(normalized.raw_metadata.get("subject") or f"Email with {customer.display_name}")[:250]
+            if provider == "EMAIL"
+            else f"{provider.title()} chat with {customer.display_name}"
+        )
+        conv_tags = [thread_key] if thread_key else []
         conv = Conversation(
             organization_id=resolved_org_id,
             customer_id=customer.id,
-            provider="TELEGRAM",
+            provider=provider,
             interaction_type="PRIVATE_MESSAGE",
-            subject=f"Telegram chat with {customer.display_name}",
+            subject=subject,
             status="OPEN",
             priority="NORMAL",
+            tags_json=conv_tags,
             unread_count=1,
             last_message_at=now,
         )
@@ -357,7 +416,7 @@ def ingest_telegram_webhook(
                 conversation_id=conv.id,
                 event_type="CONVERSATION_CREATED_FROM_WEBHOOK",
                 to_status="OPEN",
-                metadata_json={"provider": "TELEGRAM", "connected_account_id": str(account_id)},
+                metadata_json={"provider": provider, "connected_account_id": str(account_id)},
             )
         )
     else:
@@ -384,9 +443,9 @@ def ingest_telegram_webhook(
             content=normalized.text,
             delivery_status="RECEIVED",
             metadata_json={
-                "provider": "TELEGRAM",
+                "provider": provider,
                 "connected_account_id": str(account_id),
-                "telegram_chat_id": normalized.external_chat_id,
+                chat_meta_key: normalized.external_chat_id,
                 **normalized.raw_metadata,
             },
         )
@@ -397,7 +456,7 @@ def ingest_telegram_webhook(
         db,
         organization_id=resolved_org_id,
         actor_user_id=None,
-        action="webhook.telegram.ingested",
+        action=f"webhook.{provider_tag}.ingested",
         resource_type="conversation",
         resource_id=str(conv.id),
         metadata={
@@ -420,6 +479,145 @@ def ingest_telegram_webhook(
         "conversation_id": conv_id,
         "message_id": msg_id,
     }
+
+
+def ingest_telegram_webhook(
+    db: Session,
+    *,
+    account_id: UUID,
+    secret_token: str | None,
+    payload: dict[str, Any],
+    adapter_override: TelegramChannelAdapter | None = None,
+) -> dict[str, Any]:
+    """Authenticate Telegram webhook via SECURITY DEFINER hash check, bind tenant RLS, deduplicate, and upsert."""
+    if not secret_token or not secret_token.strip():
+        raise UnauthorizedError("Missing X-Telegram-Bot-Api-Secret-Token header.")
+
+    secret_hash = hash_opaque_token(secret_token.strip())
+    org_id = db.scalar(
+        text("SELECT resolve_webhook_account(:aid, :shash)"),
+        {"aid": str(account_id), "shash": secret_hash},
+    )
+    if org_id is None:
+        raise UnauthorizedError("Invalid webhook credentials or disconnected channel account.")
+
+    resolved_org_id = org_id if isinstance(org_id, UUID) else UUID(str(org_id))
+    set_db_tenant_context(db, organization_id=resolved_org_id)
+
+    adapter = adapter_override or TelegramChannelAdapter()
+    normalized = adapter.parse_inbound_webhook(payload)
+    if normalized is None:
+        return {"status": "ignored_non_text_update", "duplicate": False, "conversation_id": None, "message_id": None}
+
+    return _upsert_inbound_normalized_message(
+        db,
+        resolved_org_id=resolved_org_id,
+        account_id=account_id,
+        normalized=normalized,
+    )
+
+
+def verify_whatsapp_webhook_handshake(
+    db: Session,
+    *,
+    account_id: UUID,
+    hub_mode: str | None,
+    hub_verify_token: str | None,
+    hub_challenge: str | None,
+) -> str:
+    """Authenticate Meta GET webhook verification challenge for a connected WhatsApp account."""
+    row = db.execute(
+        text("SELECT organization_id, credentials_encrypted FROM resolve_whatsapp_webhook_account(:aid)"),
+        {"aid": str(account_id)},
+    ).first()
+    if row is None:
+        raise UnauthorizedError("Unknown or disconnected WhatsApp channel account.")
+
+    creds = json.loads(decrypt_secret(row[1]))
+    return verify_whatsapp_hub_challenge(
+        expected_verify_token=str(creds.get("verify_token") or ""),
+        hub_mode=hub_mode,
+        hub_verify_token=hub_verify_token,
+        hub_challenge=hub_challenge,
+    )
+
+
+def ingest_whatsapp_webhook(
+    db: Session,
+    *,
+    account_id: UUID,
+    raw_body: bytes,
+    signature_header: str | None,
+    payload: dict[str, Any],
+    adapter_override: WhatsAppChannelAdapter | None = None,
+) -> dict[str, Any]:
+    """Authenticate WhatsApp Cloud API webhook via HMAC-SHA256, bind tenant RLS, deduplicate, and upsert."""
+    if not signature_header or not signature_header.strip():
+        raise UnauthorizedError("Missing X-Hub-Signature-256 header.")
+
+    row = db.execute(
+        text("SELECT organization_id, credentials_encrypted FROM resolve_whatsapp_webhook_account(:aid)"),
+        {"aid": str(account_id)},
+    ).first()
+    if row is None:
+        raise UnauthorizedError("Invalid webhook account or disconnected WhatsApp channel.")
+
+    resolved_org_id = row[0] if isinstance(row[0], UUID) else UUID(str(row[0]))
+    creds = json.loads(decrypt_secret(row[1]))
+    app_secret = str(creds.get("app_secret") or "")
+
+    if not verify_whatsapp_signature(app_secret, raw_body, signature_header):
+        raise UnauthorizedError("Invalid X-Hub-Signature-256 webhook signature.")
+
+    set_db_tenant_context(db, organization_id=resolved_org_id)
+
+    adapter = adapter_override or WhatsAppChannelAdapter()
+    normalized = adapter.parse_inbound_webhook(payload)
+    if normalized is None:
+        return {"status": "ignored_status_update", "duplicate": False, "conversation_id": None, "message_id": None}
+
+    return _upsert_inbound_normalized_message(
+        db,
+        resolved_org_id=resolved_org_id,
+        account_id=account_id,
+        normalized=normalized,
+    )
+
+
+def ingest_email_webhook(
+    db: Session,
+    *,
+    account_id: UUID,
+    secret_token: str | None,
+    payload: dict[str, Any],
+    adapter_override: EmailChannelAdapter | None = None,
+) -> dict[str, Any]:
+    """Authenticate inbound Email webhook via SECURITY DEFINER hash check, thread into conversation, and deduplicate."""
+    if not secret_token or not secret_token.strip():
+        raise UnauthorizedError("Missing X-Webhook-Secret header.")
+
+    secret_hash = hash_opaque_token(secret_token.strip())
+    org_id = db.scalar(
+        text("SELECT resolve_webhook_account(:aid, :shash)"),
+        {"aid": str(account_id), "shash": secret_hash},
+    )
+    if org_id is None:
+        raise UnauthorizedError("Invalid webhook credentials or disconnected Email account.")
+
+    resolved_org_id = org_id if isinstance(org_id, UUID) else UUID(str(org_id))
+    set_db_tenant_context(db, organization_id=resolved_org_id)
+
+    adapter = adapter_override or EmailChannelAdapter()
+    normalized = adapter.parse_inbound_webhook(payload)
+    if normalized is None:
+        return {"status": "ignored_empty_email", "duplicate": False, "conversation_id": None, "message_id": None}
+
+    return _upsert_inbound_normalized_message(
+        db,
+        resolved_org_id=resolved_org_id,
+        account_id=account_id,
+        normalized=normalized,
+    )
 
 
 def send_channel_outbound_message(
@@ -466,17 +664,42 @@ def send_channel_outbound_message(
             f"Customer in this conversation has no linked {account.provider} identity / chat ID."
         )
 
-    chat_id = str(identity.metadata_json.get("telegram_chat_id") or identity.external_sender_id)
+    provider_tag = account.provider.lower()
+    if account.provider == "EMAIL":
+        target_recipient = identity.external_sender_id
+    else:
+        target_recipient = str(identity.metadata_json.get(f"{provider_tag}_chat_id") or identity.external_sender_id)
+
     creds = json.loads(decrypt_secret(account.credentials_encrypted))
     adapter = adapter_override or get_adapter(account.provider)
     should_deliver_live = get_settings().telegram_live_delivery if live_delivery is None else live_delivery
 
-    send_result = adapter.send_message(
-        credentials=creds,
-        external_chat_id=chat_id,
-        text=content.strip(),
-        live_delivery=should_deliver_live,
-    )
+    if account.provider == "EMAIL" and isinstance(adapter, EmailChannelAdapter):
+        last_inbound = db.scalar(
+            select(Message)
+            .where(
+                Message.organization_id == organization_id,
+                Message.conversation_id == conv.id,
+                Message.sender_type == "CUSTOMER",
+            )
+            .order_by(Message.created_at.desc())
+        )
+        in_reply_to = last_inbound.external_message_id if last_inbound else None
+        send_result = adapter.send_message(
+            credentials=creds,
+            external_chat_id=target_recipient,
+            text=content.strip(),
+            live_delivery=should_deliver_live,
+            subject=conv.subject or "Re: Commercial Negotiation",
+            in_reply_to=in_reply_to,
+        )
+    else:
+        send_result = adapter.send_message(
+            credentials=creds,
+            external_chat_id=target_recipient,
+            text=content.strip(),
+            live_delivery=should_deliver_live,
+        )
 
     delivery_status = "SENT" if send_result.delivered else ("QUEUED" if send_result.mode == "OFFLINE_RECORDED" else "FAILED")
     now = datetime.now(timezone.utc)
