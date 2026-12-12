@@ -13,7 +13,8 @@ from app.core.errors import NotFoundError
 from app.domain.conversations.state_machine import ConversationStatus
 from app.domain.policies.approval_integrity import compute_payload_sha256
 from app.domain.policies.autonomy import evaluate_autonomy_decision
-from app.infrastructure.ai.provider import generate_grounded_reply
+from app.infrastructure.ai.extractor import extract_offer_hybrid
+from app.infrastructure.ai.provider import LLMProvider, generate_grounded_reply
 from app.infrastructure.db.models import (
     AiUsageLog,
     ApprovalRequest,
@@ -30,6 +31,8 @@ def suggest_conversation_reply(
     actor_user_id: UUID,
     conversation_id: UUID,
     override_discount_pct: Decimal | None = None,
+    approved_candidate: dict | None = None,
+    provider: LLMProvider | None = None,
     ip_address: str | None = None,
 ) -> dict:
     conv = db.scalar(
@@ -65,6 +68,8 @@ def suggest_conversation_reply(
         kb_chunks=kb_chunks,
         approved_tone=policy.approved_tone,
         max_discount_pct=policy.max_discount_pct,
+        approved_candidate=approved_candidate,
+        provider=provider,
     )
 
     proposed_discount = (
@@ -205,3 +210,81 @@ def suggest_conversation_reply(
         "sent_message_id": str(sent_message.id) if sent_message else None,
         "approval_request_id": str(approval_req.id) if approval_req else None,
     }
+
+
+def extract_conversation_offer(
+    db: Session,
+    *,
+    organization_id: UUID,
+    actor_user_id: UUID,
+    conversation_id: UUID,
+    expected_currency: str | None = None,
+    provider: LLMProvider | None = None,
+    ip_address: str | None = None,
+) -> dict:
+    """Run the 5-stage Hybrid Extraction Pipeline on a conversation and persist AI usage telemetry."""
+    conv = db.scalar(
+        select(Conversation).where(
+            Conversation.id == conversation_id,
+            Conversation.organization_id == organization_id,
+        )
+    )
+    if conv is None:
+        raise NotFoundError("Conversation not found.")
+
+    messages = list(
+        db.scalars(
+            select(Message)
+            .where(
+                Message.organization_id == organization_id,
+                Message.conversation_id == conversation_id,
+                Message.sender_type == "CUSTOMER",
+                Message.message_type == "TEXT",
+            )
+            .order_by(Message.created_at.asc())
+        ).all()
+    )
+    supplier_msgs = [{"id": str(m.id), "content": m.content} for m in messages]
+    extracted = extract_offer_hybrid(
+        supplier_msgs,
+        expected_currency=expected_currency,
+        provider=provider,
+        context={"conversation_id": str(conversation_id)},
+    )
+
+    usage = AiUsageLog(
+        organization_id=organization_id,
+        provider=extracted.provider,
+        model=extracted.model,
+        prompt_version=extracted.prompt_version,
+        operation="commercial_offer_extraction",
+        input_tokens=extracted.input_tokens,
+        output_tokens=extracted.output_tokens,
+        estimated_cost_usd=extracted.estimated_cost_usd,
+        latency_ms=extracted.latency_ms,
+        validation_failed=extracted.validation_failed,
+        injection_detected=extracted.injection_detected,
+    )
+    db.add(usage)
+
+    record_audit_event(
+        db,
+        organization_id=organization_id,
+        actor_user_id=actor_user_id,
+        action="ai.offer_extracted",
+        resource_type="conversation",
+        resource_id=str(conversation_id),
+        ip_address=ip_address,
+        metadata={
+            "provider": extracted.provider,
+            "model": extracted.model,
+            "extraction_mode": extracted.extraction_mode,
+            "injection_detected": extracted.injection_detected,
+            "requires_human_review": extracted.requires_human_review,
+            "conflicts_count": len(extracted.conflicts),
+            "dropped_unverified_spans": extracted.dropped_unverified_spans,
+        },
+    )
+    db.flush()
+    db.commit()
+    return extracted.model_dump(mode="json")

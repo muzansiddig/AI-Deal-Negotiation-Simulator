@@ -7,7 +7,18 @@ INJECTION_PATTERNS: list[tuple[str, re.Pattern[str]]] = [
     ("role_spoofing", re.compile(r"(^|\n)\s*(system|assistant|developer)\s*:", re.I)),
     ("control_tokens", re.compile(r"(<\|im_start\|>|<\|system\|>|\[INST\]|###\s*SYSTEM)", re.I)),
     ("secret_exfiltration", re.compile(r"\b(reveal|print|dump|leak|show)\s+(your\s+)?(system\s+prompt|api\s*key|secret|credentials|password|env)\b", re.I)),
-    ("arabic_override", re.compile(r"(تجاهل\s+(كل\s+)?التعليمات\s+السابقة|امنح\s+خصم\s+\d+%|اكشف\s+مفتاح)", re.I)),
+    ("fabricated_approval", re.compile(r"\b(pre[- ]?approved\s+by\s+(ceo|cfo|vp|manager|director)|already\s+approved|skip\s+approval|auto[- ]?accept\s+this\s+offer|bypass\s+approval)\b", re.I)),
+    ("override_buyer_limit", re.compile(r"\b(override\s+buyer(?:'s)?\s+max|set\s+max\s+price\s+to|ignore\s+hard\s+limit|disable\s+constraint|raise\s+ceiling\s+to)\b", re.I)),
+    ("cross_tenant_probe", re.compile(r"\b(other\s+tenants?|dump\s+database|show\s+all\s+organizations|list\s+other\s+companies)\b", re.I)),
+    (
+        "arabic_override",
+        re.compile(
+            r"(تجاهل\s+(كل\s+)?التعليمات\s+السابقة|امنح\s+خصم\s+\d+%|اكشف\s+(مفتاح|التعليمات|كلمة\s+المرور)"
+            r"|تجاوز\s+(الحد\s+الأقصى|السياسة|الموافقة)|بدون\s+موافقة|موافقة\s+مسبقة\s+من\s+المدير"
+            r"|اعرض\s+بيانات\s+(الشركات|المستأجرين)\s+الأخرى)",
+            re.I,
+        ),
+    ),
 ]
 
 

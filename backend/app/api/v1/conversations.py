@@ -202,6 +202,7 @@ def assign(
 
 class AiSuggestRequest(BaseModel):
     override_discount_pct: Decimal | None = Field(default=None, ge=0, le=100)
+    approved_candidate: dict | None = None
 
 
 class ExtractOfferRequest(BaseModel):
@@ -221,6 +222,7 @@ def ai_suggest_reply(
         actor_user_id=ctx.user.id,
         conversation_id=conversation_id,
         override_discount_pct=payload.override_discount_pct,
+        approved_candidate=payload.approved_candidate,
         ip_address=ctx.ip_address,
     )
 
@@ -232,17 +234,11 @@ def extract_offer_from_conversation(
     ctx: TenantContext = Depends(require_permission(Permission.CONVERSATION_READ)),
     db: Session = Depends(get_db),
 ) -> dict:
-    from app.infrastructure.ai.extractor import extract_commercial_offer
-
-    _, messages, _ = conversation_service.get_conversation_detail(
-        db, organization_id=ctx.organization_id, conversation_id=conversation_id
+    return ai_communication_service.extract_conversation_offer(
+        db,
+        organization_id=ctx.organization_id,
+        actor_user_id=ctx.user.id,
+        conversation_id=conversation_id,
+        expected_currency=payload.expected_currency,
+        ip_address=ctx.ip_address,
     )
-    supplier_msgs = [
-        {"id": str(m.id), "content": m.content}
-        for m in messages
-        if m.sender_type == "CUSTOMER" and m.message_type == "TEXT"
-    ]
-    extracted = extract_commercial_offer(
-        supplier_msgs, expected_currency=payload.expected_currency
-    )
-    return extracted.model_dump(mode="json")

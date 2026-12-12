@@ -24,3 +24,5 @@ class AiReplySuggestionOutput(BaseModel):
     grounded_chunk_ids: list[str] = Field(default_factory=list)
     proposed_discount_pct: Decimal = Field(default=Decimal("0.00"), ge=0, le=100)
     proposed_reply: str = Field(min_length=5, max_length=4000)
+    post_validation_passed: bool = True
+    unapproved_numbers_detected: list[str] = Field(default_factory=list)
