@@ -1,4 +1,5 @@
-from fastapi import APIRouter, Depends, Request, Response, status
+from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
+from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from app.api.v1.deps import get_current_user
@@ -101,6 +102,53 @@ def login(
         user=UserSummary.model_validate(user),
         organizations=orgs,
         active_organization_id=orgs[0].id if orgs else None,
+        access_token=access_token,
+        refresh_token=refresh_token,
+    )
+
+
+@router.post("/demo-login", response_model=AuthResponse)
+def demo_login(
+    request: Request,
+    response: Response,
+    db: Session = Depends(get_db),
+) -> AuthResponse:
+    """One-click sign-in into an isolated demo procurement workspace (when DB & DEMO_LOGIN_ENABLED)."""
+    settings = get_settings()
+    if not settings.demo_login_enabled:
+        raise HTTPException(status_code=404, detail="Demo workspace login is disabled.")
+    ip = request.client.host if request.client else None
+    demo_email = "demo@nukhba-procurement.sa"
+    demo_secret = "DemoPass123!"
+    try:
+        try:
+            user, memberships, access_token, refresh_token = auth_service.authenticate_user(
+                db, email=demo_email, password=demo_secret, ip_address=ip
+            )
+            orgs = [_org_summary(o, m) for o, m in memberships]
+            active_org_id = orgs[0].id if orgs else None
+        except UnauthorizedError:
+            user, org, membership, access_token, refresh_token = auth_service.register_company_and_owner(
+                db,
+                email=demo_email,
+                password=demo_secret,
+                full_name="طارق العتيبي",
+                organization_name="شركة النخبة للتوريدات الصناعية",
+                ip_address=ip,
+            )
+            orgs = [_org_summary(org, membership)]
+            active_org_id = org.id
+    except SQLAlchemyError as exc:
+        raise HTTPException(
+            status_code=503,
+            detail="Workspace database is not connected in this deployment. Try the instant Simulator (/demo) with no login.",
+        ) from exc
+
+    _set_refresh_cookie(response, refresh_token)
+    return AuthResponse(
+        user=UserSummary.model_validate(user),
+        organizations=orgs,
+        active_organization_id=active_org_id,
         access_token=access_token,
         refresh_token=refresh_token,
     )

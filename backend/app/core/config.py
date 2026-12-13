@@ -7,7 +7,7 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8", extra="ignore")
 
-    app_name: str = "NexaNegotiation API"
+    app_name: str = "NexaNegotiation — AI Deal Negotiation Simulator API"
     app_env: str = Field(default="development", alias="APP_ENV")
     api_v1_prefix: str = "/api/v1"
 
@@ -50,6 +50,7 @@ class Settings(BaseSettings):
     otel_service_name: str = Field(default="nexanegotiation-api", alias="OTEL_SERVICE_NAME")
     metrics_auth_token: str = Field(default="", alias="METRICS_AUTH_TOKEN")
     enable_api_docs: bool | None = Field(default=None, alias="ENABLE_API_DOCS")
+    demo_login_enabled: bool = Field(default=True, alias="DEMO_LOGIN_ENABLED")
 
     @property
     def is_hosted_production(self) -> bool:
