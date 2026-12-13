@@ -28,6 +28,7 @@
 | `OTEL_EXPORTER_OTLP_ENDPOINT` | Optional | empty | Optional OTLP/HTTP trace collector endpoint (e.g., `http://otel-collector:4318/v1/traces`); when unset, OTel API operates cleanly in no-op mode. |
 | `METRICS_AUTH_TOKEN` | Recommended (Prod) | empty | Bearer token protecting `GET /metrics`. In production/Vercel when unset, `/metrics` returns `404` and is not publicly routed. |
 | `ENABLE_API_DOCS` | Optional | `false` in prod/Vercel, `true` locally | Explicitly enable/disable `/api/v1/docs` and `/api/v1/openapi.json`. Disabled automatically in staging/production/Vercel. |
+| `DEMO_LOGIN_ENABLED` | Optional | `true` | Enables `POST /api/v1/auth/demo-login` for one-click sign-in into the isolated demo procurement workspace (`demo@nukhba-procurement.sa`). Set `false` to disable demo login in private enterprise deployments. |
 | `TELEGRAM_LIVE_DELIVERY` | Optional | `false` | Set `true` to dispatch outbound Telegram/WhatsApp/Email messages live. When `false`, outbound messages are persisted with mode `OFFLINE_RECORDED`. |
 | `PUBLIC_WEBHOOK_BASE_URL` | Optional | empty | Public HTTPS origin used to auto-populate `connected_accounts.webhook_url`. |
 | `VITE_API_BASE_URL` | Frontend | `http://localhost:8001` | Backend API base URL consumed by the React SPA. |

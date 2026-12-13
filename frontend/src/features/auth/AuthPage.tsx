@@ -1,10 +1,10 @@
 import { useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
 import { useTranslation } from "react-i18next";
-import { Building2, Globe } from "lucide-react";
+import { Building2, Globe, Play, Sparkles } from "lucide-react";
 import { apiRequest } from "@/lib/apiClient";
 import { useAuthStore } from "@/lib/authStore";
 import type { AuthResponse } from "@/lib/types";
@@ -29,6 +29,7 @@ type RegisterForm = z.infer<typeof registerSchema>;
 export function AuthPage() {
   const [mode, setMode] = useState<"login" | "register">("register");
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [demoLoading, setDemoLoading] = useState(false);
   const navigate = useNavigate();
   const { t, i18n } = useTranslation();
   const currentLang: SupportedLanguage = i18n.language === "ar" ? "ar" : "en";
@@ -76,6 +77,22 @@ export function AuthPage() {
     }
   };
 
+  const onDemoWorkspaceLogin = async () => {
+    setErrorMsg(null);
+    setDemoLoading(true);
+    try {
+      const res = await apiRequest<AuthResponse>("/auth/demo-login", {
+        method: "POST",
+        skipAuth: true,
+      });
+      handleAuthSuccess(res);
+    } catch {
+      setErrorMsg(t("auth.demoDbUnavailable"));
+    } finally {
+      setDemoLoading(false);
+    }
+  };
+
   return (
     <main className="flex min-h-screen items-center justify-center bg-slate-950 px-4 py-12">
       <Card className="w-full max-w-md space-y-5">
@@ -100,6 +117,39 @@ export function AuthPage() {
             <Globe className="h-3.5 w-3.5" aria-hidden="true" />
             {currentLang === "ar" ? t("nav.switchToEn") : t("nav.switchToAr")}
           </Button>
+        </div>
+
+        {/* Zero-Barrier Instant Demo CTA */}
+        <div className="space-y-2 rounded-xl border border-teal-500/30 bg-teal-500/10 p-3.5">
+          <div className="text-xs font-medium text-teal-200">{t("auth.demoSectionTitle")}</div>
+          <div className="flex flex-col gap-2 sm:flex-row">
+            <Link
+              to="/demo"
+              data-testid="auth-public-simulator-btn"
+              className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-lg bg-teal-500 px-3 py-2 text-xs font-semibold text-slate-950 transition hover:bg-teal-400"
+            >
+              <Play className="h-3.5 w-3.5" aria-hidden="true" />
+              {t("auth.tryPublicSimulator")}
+            </Link>
+            <Button
+              type="button"
+              variant="secondary"
+              size="sm"
+              disabled={demoLoading}
+              onClick={() => void onDemoWorkspaceLogin()}
+              data-testid="auth-demo-login-btn"
+              className="flex-1 text-xs"
+            >
+              <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
+              {demoLoading ? t("auth.signingInDemo") : t("auth.demoWorkspaceLogin")}
+            </Button>
+          </div>
+        </div>
+
+        <div className="relative flex items-center py-0.5">
+          <div className="flex-grow border-t border-slate-800" />
+          <span className="mx-3 shrink-0 text-[11px] text-slate-400">{t("auth.demoOrDivider")}</span>
+          <div className="flex-grow border-t border-slate-800" />
         </div>
 
         <div className="grid grid-cols-2 gap-2">

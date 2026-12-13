@@ -4,6 +4,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { useAuthStore } from "@/lib/authStore";
 import { AppLayout } from "@/components/AppLayout";
 import { AuthPage } from "@/features/auth/AuthPage";
+import { PublicDemoPage } from "@/features/demo/PublicDemoPage";
 import { DashboardPage } from "@/features/dashboard/DashboardPage";
 import { InboxPage } from "@/features/inbox/InboxPage";
 import { CustomersPage } from "@/features/customers/CustomersPage";
@@ -36,6 +37,7 @@ export function App() {
       <BrowserRouter>
         <Routes>
           <Route path="/auth" element={<AuthPage />} />
+          <Route path="/demo" element={<PublicDemoPage />} />
           <Route path="/" element={<ProtectedRoute><DashboardPage /></ProtectedRoute>} />
           <Route path="/inbox" element={<ProtectedRoute><InboxPage /></ProtectedRoute>} />
           <Route path="/customers" element={<ProtectedRoute><CustomersPage /></ProtectedRoute>} />
