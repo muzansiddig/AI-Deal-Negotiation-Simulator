@@ -19,6 +19,7 @@ from app.infrastructure.ai.extractor import (
 from app.infrastructure.ai.provider import (
     AnthropicProvider,
     DeterministicProvider,
+    GeminiProvider,
     LLMProvider,
     LocalOpenAICompatibleProvider,
     OpenAIProvider,
@@ -50,6 +51,7 @@ class _CountingMockProvider(LLMProvider):
 def test_provider_factory_env_selection_and_safe_fallback(monkeypatch):
     for var in (
         "LLM_PROVIDER",
+        "GEMINI_API_KEY",
         "OPENAI_API_KEY",
         "ANTHROPIC_API_KEY",
         "LOCAL_LLM_BASE_URL",
@@ -58,7 +60,17 @@ def test_provider_factory_env_selection_and_safe_fallback(monkeypatch):
 
     assert isinstance(get_llm_provider(), DeterministicProvider)
 
-    # Requesting openai without API key safely falls back to deterministic
+    # Requesting gemini or openai without API key safely falls back to deterministic
+    monkeypatch.setenv("LLM_PROVIDER", "gemini")
+    assert isinstance(get_llm_provider(), DeterministicProvider)
+
+    monkeypatch.setenv("GEMINI_API_KEY", "test-gemini-key")
+    assert isinstance(get_llm_provider(), GeminiProvider)
+
+    # Auto-detect gemini when LLM_PROVIDER is unset and OPENAI_API_KEY is unset
+    monkeypatch.delenv("LLM_PROVIDER", raising=False)
+    assert isinstance(get_llm_provider(), GeminiProvider)
+
     monkeypatch.setenv("LLM_PROVIDER", "openai")
     assert isinstance(get_llm_provider(), DeterministicProvider)
 
@@ -72,6 +84,92 @@ def test_provider_factory_env_selection_and_safe_fallback(monkeypatch):
     monkeypatch.setenv("LLM_PROVIDER", "local")
     monkeypatch.setenv("LOCAL_LLM_BASE_URL", "http://localhost:11434/v1")
     assert isinstance(get_llm_provider(), LocalOpenAICompatibleProvider)
+
+
+def test_gemini_adapter_uses_header_retries_ignores_thoughts_and_falls_back_offline():
+    attempts = {"gemini": 0}
+    captured_headers: dict[str, str] = {}
+    captured_urls: list[str] = []
+    valid_reply_payload = {
+        "intent": "PRICING_INQUIRY",
+        "sentiment": "NEUTRAL",
+        "detected_objections": [],
+        "language": "en",
+        "confidence": 0.92,
+        "requires_escalation": False,
+        "grounded_chunk_ids": ["c1"],
+        "proposed_discount_pct": "5.00",
+        "proposed_reply": "We propose unit price 85 USD with 5% discount and Net-30 terms.",
+    }
+
+    def gemini_handler(req: httpx.Request) -> httpx.Response:
+        attempts["gemini"] += 1
+        captured_urls.append(str(req.url))
+        captured_headers.update(dict(req.headers))
+        if attempts["gemini"] == 1:
+            return httpx.Response(429, text="rate limited")
+        return httpx.Response(
+            200,
+            json={
+                "candidates": [
+                    {
+                        "content": {
+                            "parts": [
+                                {"thought": True, "text": "internal reasoning must be ignored"},
+                                {"text": json.dumps(valid_reply_payload)},
+                            ]
+                        }
+                    }
+                ],
+                "usageMetadata": {"promptTokenCount": 140, "candidatesTokenCount": 45},
+            },
+        )
+
+    gem = GeminiProvider(
+        api_key="mock-secret-gemini-key",
+        model="gemini-2.5-flash",
+        http_transport=httpx.MockTransport(gemini_handler),
+        sleep_fn=lambda _: None,
+    )
+    res = gem.draft_reply(
+        customer_messages=["Can you quote 85 USD?"],
+        kb_chunks=[{"id": "c1", "content": "Standard terms Net-30."}],
+        approved_tone="PROFESSIONAL",
+        max_discount_pct=Decimal("10.00"),
+        approved_candidate={"proposed_terms": {"price": 85, "payment": "Net-30"}, "proposed_discount_pct": 5},
+    )
+    assert attempts["gemini"] == 2
+    assert captured_headers.get("x-goog-api-key") == "mock-secret-gemini-key"
+    assert all("mock-secret-gemini-key" not in u for u in captured_urls)  # Never leak API key in query string
+    assert res.provider == "gemini"
+    assert res.model == "gemini-2.5-flash"
+    assert res.validation_failed is False
+    assert res.output.post_validation_passed is True
+    assert res.input_tokens == 140 and res.output_tokens == 45
+    assert res.estimated_cost_usd > Decimal("0")
+
+    # Permanent 400 falls back without retrying
+    fail_attempts = {"count": 0}
+
+    def gemini_400(_req: httpx.Request) -> httpx.Response:
+        fail_attempts["count"] += 1
+        return httpx.Response(400, text="invalid payload")
+
+    gem_bad = GeminiProvider(
+        api_key="mock-key",
+        http_transport=httpx.MockTransport(gemini_400),
+        max_retries=2,
+        sleep_fn=lambda _: None,
+    )
+    fb_res = gem_bad.draft_reply(
+        customer_messages=["Price?"],
+        kb_chunks=[],
+        approved_tone="PROFESSIONAL",
+        max_discount_pct=Decimal("10.00"),
+    )
+    assert fail_attempts["count"] == 1
+    assert fb_res.provider == "deterministic-grounded-fallback"
+    assert fb_res.validation_failed is True
 
 
 def test_openai_anthropic_and_local_adapters_retry_and_fallback_offline():

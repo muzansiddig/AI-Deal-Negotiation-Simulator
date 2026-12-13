@@ -8,9 +8,12 @@
 | `JWT_SECRET_KEY` | **Yes** | dev placeholder | HS256 signing key (`>= 32` cryptographically random bytes in production). |
 | `CREDENTIALS_ENCRYPTION_KEY` | **Yes** | dev placeholder | Secret used to derive Fernet key for `connected_accounts.credentials_encrypted`. |
 | `CORS_ORIGINS` | No | `http://localhost:5173,http://localhost:3000` | Comma-separated list of allowed frontend origins. |
-| `LLM_PROVIDER` | Optional | `deterministic` | Active LLM provider: `deterministic`, `openai`, `anthropic`, or `local` (Ollama/vLLM). Falls back automatically to `deterministic` on missing credentials or runtime failure. |
-| `LLM_TIMEOUT_SECONDS` | Optional | `15.0` | HTTP timeout per upstream LLM request. |
+| `LLM_PROVIDER` | Optional | `deterministic` | Active LLM provider: `deterministic`, `gemini`, `openai`, `anthropic`, or `local` (Ollama/vLLM). Falls back automatically to `deterministic` on missing credentials or runtime failure. |
+| `LLM_TIMEOUT_SECONDS` | Optional | `20.0` | HTTP timeout per upstream LLM request. |
 | `LLM_MAX_RETRIES` | Optional | `2` | Bounded retries with exponential backoff + jitter on transient 429/5xx/network errors. |
+| `GEMINI_API_KEY` | Optional | unset | Enables `GeminiProvider` calls via `x-goog-api-key` header (never query string) when `LLM_PROVIDER=gemini` (or auto-detected if `OPENAI_API_KEY` is unset). |
+| `GEMINI_MODEL` | Optional | `gemini-2.5-flash` | Model ID passed to `GeminiProvider`. |
+| `GEMINI_BASE_URL` | Optional | `https://generativelanguage.googleapis.com/v1beta` | Base URL for Google Gemini REST API. |
 | `OPENAI_API_KEY` | Optional | unset | Enables `OpenAIProvider` Chat Completions calls when `LLM_PROVIDER=openai`. |
 | `OPENAI_MODEL` | Optional | `gpt-4o-mini` | Model ID passed to `OpenAIProvider`. |
 | `OPENAI_BASE_URL` | Optional | `https://api.openai.com/v1` | Base URL for OpenAI API. |
