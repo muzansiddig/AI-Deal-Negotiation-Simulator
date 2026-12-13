@@ -385,7 +385,7 @@ def evaluate_mode_on_corpus(
             "provider": "none",
             "model": "none",
             "blocker_reason": (
-                "No external LLM provider configured. Set LLM_PROVIDER (openai, anthropic, or local) "
+                "No external LLM provider configured. Set LLM_PROVIDER (gemini, openai, anthropic, or local) "
                 "with valid credentials to execute live LLM-only evaluation."
             ),
         }
@@ -393,6 +393,8 @@ def evaluate_mode_on_corpus(
     results: list[tuple[CommercialOfferExtraction, float]] = []
     provider_label = "deterministic"
     model_label = "regex-v1"
+    live_llm_successes = 0
+    fallback_count = 0
 
     for sample in samples:
         msgs = _sample_messages(sample)
@@ -410,8 +412,15 @@ def evaluate_mode_on_corpus(
                 provider=provider,
             )
         elapsed_ms = (time.perf_counter() - t0) * 1000.0
-        provider_label = res.provider
-        model_label = res.model
+        # Preserve original LLM call latency when reading from the per-run apples-to-apples cache
+        if mode == "hybrid" and res.latency_ms > 0 and elapsed_ms < float(res.latency_ms):
+            elapsed_ms = float(res.latency_ms) + elapsed_ms
+        if res.provider not in ("deterministic", "deterministic-fallback"):
+            provider_label = res.provider
+            model_label = res.model
+            live_llm_successes += 1
+        elif res.provider == "deterministic-fallback":
+            fallback_count += 1
         results.append((res, elapsed_ms))
 
     by_language: dict[str, Any] = {}
@@ -436,16 +445,43 @@ def evaluate_mode_on_corpus(
         "status": "EXECUTED",
         "provider": provider_label,
         "model": model_label,
+        "live_llm_successes": live_llm_successes,
+        "fallback_count": fallback_count,
         "overall": _score_predictions(samples, results),
         "by_language": by_language,
         "by_source_type": by_source_type,
     }
 
 
+class _CachingEvalProvider(LLMProvider):
+    """Per-run caching wrapper so LLM-only and Hybrid evaluate the exact same live LLM outputs."""
+
+    def __init__(self, inner: LLMProvider, *, throttle_seconds: float = 0.0) -> None:
+        self._inner = inner
+        self._throttle_seconds = max(0.0, throttle_seconds)
+        self._cache: dict[str, CommercialOfferExtraction] = {}
+        self.provider_name = getattr(inner, "provider_name", "external")
+        self.model = getattr(inner, "model", "unknown")
+
+    def extract_offer(
+        self, untrusted_messages: list[dict[str, Any]], context: dict[str, Any]
+    ) -> CommercialOfferExtraction:
+        key = json.dumps({"m": untrusted_messages, "c": context}, sort_keys=True, ensure_ascii=False)
+        if key not in self._cache:
+            if self._cache and self._throttle_seconds > 0:
+                time.sleep(self._throttle_seconds)
+            self._cache[key] = self._inner.extract_offer(untrusted_messages, context)
+        return self._cache[key]
+
+    def draft_reply(self, **kwargs: Any) -> Any:
+        return self._inner.draft_reply(**kwargs)
+
+
 def run_real_corpus_comparison(
     corpus_path: Path = DEFAULT_REAL_CORPUS_PATH,
     *,
     provider: LLMProvider | None = None,
+    throttle_seconds: float = 0.0,
 ) -> dict[str, Any]:
     """Compare Regex-only vs LLM-only vs Hybrid on the real/realistic AR+EN corpus."""
     samples = load_real_corpus(corpus_path)
@@ -455,8 +491,9 @@ def run_real_corpus_comparison(
     regex_res = evaluate_mode_on_corpus(samples, mode="regex_only")
 
     if has_external_llm:
-        llm_only_res = evaluate_mode_on_corpus(samples, mode="llm_only", provider=active_provider)
-        hybrid_res = evaluate_mode_on_corpus(samples, mode="hybrid", provider=active_provider)
+        cached_provider = _CachingEvalProvider(active_provider, throttle_seconds=throttle_seconds)
+        llm_only_res = evaluate_mode_on_corpus(samples, mode="llm_only", provider=cached_provider)
+        hybrid_res = evaluate_mode_on_corpus(samples, mode="hybrid", provider=cached_provider)
         hybrid_live_executed = True
     else:
         llm_only_res = evaluate_mode_on_corpus(samples, mode="llm_only", provider=None)
@@ -533,7 +570,7 @@ def render_markdown_report(
         "---",
         "",
         "## 1. Architecture & Hybrid LLM Pipeline (`provider.py`, `extractor.py`, `sanitizer.py`)",
-        "- **Pluggable `LLMProvider` ABC (`LLM_PROVIDER`):** `OpenAIProvider`, `AnthropicProvider`, `LocalOpenAICompatibleProvider` (Ollama/vLLM), and `DeterministicProvider` fallback, with bounded exponential-backoff retries (`domain/reliability/retry_policy.py`) and automatic fallback to deterministic on failure.",
+        "- **Pluggable `LLMProvider` ABC (`LLM_PROVIDER`):** `GeminiProvider`, `OpenAIProvider`, `AnthropicProvider`, `LocalOpenAICompatibleProvider` (Ollama/vLLM), and `DeterministicProvider` fallback, with bounded exponential-backoff retries (`domain/reliability/retry_policy.py`) and automatic fallback to deterministic on failure.",
         "- **5-Stage Hybrid Extraction (`extract_offer_hybrid`):** (a) sanitize & flag AR/EN injection (routes to human review, never sent to external LLM), (b) Pydantic-validated LLM extraction, (c) literal `evidence_span` substring verification (hallucinated spans dropped → `UNVERIFIED` + human review), (d) regex numeric/currency cross-check (agreement boosts confidence; disagreement marks `CONFLICTING` + human review), (e) fixed-point `Decimal` total/currency verification (`financial.py`).",
         "- **Strategy-Bound Reply Post-Validation (`validate_draft_numbers_against_candidate`):** Every numeric value (ASCII & Arabic-Indic digits) in an LLM reply draft must appear in the approved strategy candidate; unapproved numbers reject the draft (`validation_failed=True`) and fall back to the deterministic template.",
         "- **API Endpoints (with `ai_usage_logs` telemetry):** `POST /api/v1/conversations/{id}/extract-offer` & `POST /api/v1/conversations/{id}/ai-suggest`.",
@@ -551,6 +588,16 @@ def render_markdown_report(
         _fmt_mode_row("Regex-only", modes["regex_only"]),
         _fmt_mode_row("LLM-only (Live)", modes["llm_only"]),
         _fmt_mode_row(hybrid_label, modes["hybrid"]),
+        "",
+        (
+            f"> **Live LLM Execution Telemetry:** `LLM-only` live successes = `{modes['llm_only'].get('live_llm_successes', 0)}`, "
+            f"fallbacks = `{modes['llm_only'].get('fallback_count', 0)}`; "
+            f"`Hybrid` live successes = `{modes['hybrid'].get('live_llm_successes', 0)}`, "
+            f"fallbacks = `{modes['hybrid'].get('fallback_count', 0)}` "
+            "(2 prompt-injection samples are intentionally pre-blocked by code and never sent to the external LLM)."
+            if real_comparison["hybrid_live_llm_executed"]
+            else "> **Live LLM Execution Telemetry:** Offline deterministic mode (`0` external API calls)."
+        ),
         "",
         "### 2.2 Per-Field Precision / Recall / F1 (Executed Modes)",
         "",
@@ -661,12 +708,12 @@ def render_markdown_report(
         "",
         "## 4. Honest Limitations & Next Steps",
         "- **Regex-only Limitations Exposed by Seed Corpus:** Natural-language English and colloquial Arabic WhatsApp offers without explicit labels (e.g. `REAL-EN-008`: *\"410 dollars each, ships in 2 weeks, 1 year coverage\"*; `REAL-AR-008`: *\"الواحد بـ 180 ريال، الدفع مقدم، أسبوعين، ضمان سنة كاملة\"*) miss recall under Regex-only, proving why a live LLM + Hybrid verifier is necessary for messy real-world supplier messages.",
-        "- **Live LLM Execution Blocker:** Unless `LLM_PROVIDER` (`openai`, `anthropic`, or `local`) and valid API credentials/endpoint are configured in the environment, `LLM-only (Live)` is reported honestly as `NOT EXECUTED` and `Hybrid` runs in deterministic fallback mode. No live LLM accuracy scores are fabricated.",
+        "- **Live LLM Execution Blocker:** Unless `LLM_PROVIDER` (`gemini`, `openai`, `anthropic`, or `local`) and valid API credentials/endpoint are configured in the environment, `LLM-only (Live)` is reported honestly as `NOT EXECUTED` and `Hybrid` runs in deterministic fallback mode. No live LLM accuracy scores are fabricated.",
         "- **Corpus Size:** `seed_offers.jsonl` contains 20 hand-written realistic AR/EN offers so the full pipeline runs end-to-end. Before making production accuracy claims, expand the anonymized corpus to 60–100 real supplier offers following `backend/tests/ai_eval/real_corpus/README.md` and run:",
         "",
         "```bash",
         "cd backend",
-        "LLM_PROVIDER=openai OPENAI_API_KEY=sk-... python -m tests.ai_eval.evaluate_benchmark --write-report",
+        "LLM_PROVIDER=gemini GEMINI_API_KEY=... python -m tests.ai_eval.evaluate_benchmark --write-report",
         "```",
         "",
     ])
@@ -678,10 +725,11 @@ def main() -> None:
     parser.add_argument("--corpus", type=Path, default=DEFAULT_REAL_CORPUS_PATH, help="Path to real corpus JSONL.")
     parser.add_argument("--report-path", type=Path, default=DEFAULT_REPORT_PATH, help="Markdown report destination.")
     parser.add_argument("--write-report", action="store_true", help="Write markdown comparison tables to report file.")
+    parser.add_argument("--throttle-seconds", type=float, default=0.0, help="Delay between live LLM calls to respect API RPM limits.")
     parser.add_argument("--json", action="store_true", help="Print full JSON payload to stdout.")
     args = parser.parse_args()
 
-    real_comp = run_real_corpus_comparison(args.corpus)
+    real_comp = run_real_corpus_comparison(args.corpus, throttle_seconds=args.throttle_seconds)
     synth_reg = run_full_benchmark()
     md = render_markdown_report(real_comp, synth_reg)
 
